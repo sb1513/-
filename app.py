@@ -22,9 +22,16 @@ app = Flask(__name__, static_folder="web", static_url_path="")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS = os.path.join(HERE, "results")
+BACKUP_DIR = os.path.join(RESULTS, "backup")
 
 # ---------- 模型缓存 ----------
 _policy_cache = {}
+_improve_count = {}  # 记录每个策略被自动改进的次数
+
+# ---------- 中文动作标签 ----------
+ACTION_LABELS_CN = {
+    0: "前进", 1: "后退", 2: "左转/左移", 3: "右转/右移", 4: "等待回正",
+}
 
 # ---------- 策略中文备注 ----------
 POLICY_LABELS = {
@@ -152,7 +159,9 @@ def api_rollout():
         "start": list(START),
         "goal": list(GOAL),
         "size": SIZE,
-        "action_labels": ["forward", "backward", "left", "right", "wait"],
+        "action_labels": ["前进", "后退", "左转/左移", "右转/右移", "等待回正"],
+        "action_labels_en": ["forward", "backward", "left", "right", "wait"],
+        "improve_count": _improve_count.get(policy_name, 0),
     })
 
 
@@ -246,6 +255,15 @@ def api_improve():
     try:
         from model import train_dqn
 
+        # 备份原始策略权重（首次改进时备份，后续不覆盖备份）
+        os.makedirs(BACKUP_DIR, exist_ok=True)
+        backup_path = os.path.join(BACKUP_DIR, f"{policy_name}.pt")
+        if not os.path.exists(backup_path):
+            orig_path = os.path.join(RESULTS, f"{policy_name}.pt")
+            if os.path.exists(orig_path):
+                import shutil
+                shutil.copy2(orig_path, backup_path)
+
         # 以当前策略为初始化，低学习率微调
         improved_net, _ = train_dqn(
             embodiment,
@@ -264,6 +282,7 @@ def api_improve():
 
         # 保存改进后的策略（覆盖原文件，下次加载即用改进版）
         _save_policy(improved_net, policy_name)
+        _improve_count[policy_name] = _improve_count.get(policy_name, 0) + 1
 
         # 用改进后的策略重新运行一条轨迹
         env = EmbodimentEnv(embodiment, seed=seed, slip_scale=slip_scale, random_start=False)
@@ -293,6 +312,7 @@ def api_improve():
             "success": info.get("success", False),
             "fell": info.get("fell", False),
             "steps": env.steps,
+            "improve_count": _improve_count.get(policy_name, 0),
             "start": list(START),
             "goal": list(GOAL),
             "size": SIZE,
@@ -300,6 +320,24 @@ def api_improve():
         })
     finally:
         _improve_lock = False
+
+
+@app.route("/api/reset", methods=["POST"])
+def api_reset():
+    """将策略权重恢复为训练原始版本（从 backup 目录恢复）。
+    body: {"policy": "source"}
+    """
+    req = request.get_json(force=True)
+    policy_name = req.get("policy", "source")
+    backup_path = os.path.join(BACKUP_DIR, f"{policy_name}.pt")
+    orig_path = os.path.join(RESULTS, f"{policy_name}.pt")
+    if not os.path.exists(backup_path):
+        return jsonify({"error": f"无备份可恢复（策略 '{policy_name}' 从未被自动改进过）"}), 404
+    import shutil
+    shutil.copy2(backup_path, orig_path)
+    _improve_count[policy_name] = 0
+    _policy_cache.pop(policy_name, None)
+    return jsonify({"restored": True, "policy": policy_name})
 
 
 if __name__ == "__main__":

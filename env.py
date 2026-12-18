@@ -4,10 +4,11 @@
   - wheeled   四轮小车：差速转向（left/right 原地旋转），存在打滑隐藏物理
   - bike      两轮平衡车：前进/转向会累积"倾斜度 lean"，超过阈值即摔倒失败，需周期性 wait 回正
   - quadruped 六足机器人：全向本体（left/right 直接横向平移），无转向
-观察（28 维）：
+观察（29 维）：
   - 5x5 本体坐标系障碍物占据栅格（25）
   - 目标在体坐标系下的相对偏移 (forward, right)（2）
   - 归一化欧氏距离（1）
+  - 归一化倾斜度 lean（1，仅 bike 非零，使策略能感知平衡状态）
 """
 import numpy as np
 
@@ -15,7 +16,7 @@ ACTIONS = ["forward", "backward", "left", "right", "wait"]
 N_ACTIONS = 5
 DIRS = [(0, -1), (1, 0), (0, 1), (-1, 0)]  # N, E, S, W
 PATCH_R = 2
-OBS_DIM = (2 * PATCH_R + 1) ** 2 + 3
+OBS_DIM = (2 * PATCH_R + 1) ** 2 + 4
 
 MAP = [
     "#########",
@@ -110,7 +111,9 @@ class EmbodimentEnv:
             df += noise[0]
             dr += noise[1]
         dist = np.hypot(dx, dy) / SIZE
-        return np.concatenate([patch.ravel(), np.array([df, dr, dist], dtype=np.float32)]).astype(np.float32)
+        max_lean = self.cfg.get("max_lean")
+        lean_norm = float(self.lean) / max_lean if max_lean else 0.0
+        return np.concatenate([patch.ravel(), np.array([df, dr, dist, lean_norm], dtype=np.float32)]).astype(np.float32)
 
     def _move(self, dx, dy):
         """尝试移动，返回是否发生碰撞。"""
@@ -129,6 +132,7 @@ class EmbodimentEnv:
         kind = cfg["kind"]
         label = ACTIONS[action]
         prev_dist = self._dist(self.x, self.y)
+        prev_lean = self.lean
 
         # 隐藏物理：按本体配置附带动作失败（打滑，意图位移被取消）
         slip_prob = cfg["slip"] * self.slip_scale
@@ -186,6 +190,13 @@ class EmbodimentEnv:
         reward = 0.12 * (prev_dist - new_dist) - 0.02
         if collided:
             reward -= 0.05
+        # 平衡奖励塑形：bike 的 wait 回正获得正激励，接近摔倒时继续倾斜受惩罚
+        if kind == "balancing" and prev_lean > 0.01:
+            lean_delta = prev_lean - self.lean
+            if lean_delta > 0:
+                reward += 0.08 * lean_delta
+            if self.lean > cfg["max_lean"] * 0.6:
+                reward -= 0.03
         done = False
         success = False
         if (self.x, self.y) == GOAL:

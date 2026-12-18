@@ -37,7 +37,7 @@ EVAL_EPISODES = 200
 
 
 def body_diff_matrix():
-    """本体差异度量：随机状态-动作上，两本体下一状态(位移+朝向变化)不一致的比例。"""
+    """本体差异度量：随机状态-动作上，两本体下一状态(位移+朝向变化+lean变化)不一致的比例。"""
     rng = np.random.default_rng(42)
     free = [(x, y) for y in range(SIZE) for x in range(SIZE) if WALLS[y, x] < 0.5]
     envs = {e: EmbodimentEnv(e, seed=0, slip_scale=0.0) for e in EMBODIMENTS}
@@ -54,7 +54,7 @@ def body_diff_matrix():
             env.steps = 0
             env.fell = False
             env.step(act)
-            effects[e] = (env.x - x, env.y - y, (env.heading - h) % 4, bool(env.fell))
+            effects[e] = (env.x - x, env.y - y, (env.heading - h) % 4, round(env.lean, 3), bool(env.fell))
         for (a, b) in disagree:
             if effects[a] != effects[b]:
                 disagree[(a, b)] += 1

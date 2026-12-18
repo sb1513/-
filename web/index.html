@@ -113,12 +113,16 @@
     <div class="ctrl-group">
       <button id="btnHeatmap" onclick="loadMetrics()">📊 加载完整数据</button>
     </div>
+    <div class="ctrl-group">
+      <button id="btnReset" onclick="resetPolicy()" style="background:linear-gradient(135deg,#c62828,#b71c1c);">↩ 重置策略（恢复原始权重）</button>
+    </div>
 
     <h2 style="margin-top:20px;">📋 轨迹信息</h2>
     <div class="info-box" id="rolloutInfo">
       <div><span class="label">状态:</span> <span class="val">待运行</span></div>
       <div><span class="label">步数:</span> --</div>
       <div><span class="label">结果:</span> --</div>
+      <div><span class="label">自动改进次数:</span> <span id="improveCount">0</span></div>
     </div>
     <div class="action-log" id="actionLog"></div>
     <div class="improve-banner" id="improveBanner">🔄 策略摔倒失败，正在自动训练改进...</div>
@@ -462,8 +466,11 @@ async function runRollout() {
 
     // 动作日志
     const log = document.getElementById('actionLog');
-    const labels = d.action_labels || ['forward','backward','left','right','wait'];
+    const labels = d.action_labels || ['前进','后退','左转/左移','右转/右移','等待回正'];
     log.innerHTML = d.actions.map((a,i) => `<div>[${i+1}] ${labels[a]||a}</div>`).join('');
+
+    // 改进次数
+    document.getElementById('improveCount').textContent = d.improve_count || 0;
 
     // 摔倒失败时自动训练改进
     const improveBanner = document.getElementById('improveBanner');
@@ -495,6 +502,7 @@ async function runRollout() {
             <div><span class="label">改进后结果:</span> ${impResultText}</div>
             <div style="margin-top:4px;font-size:11px;color:#6b7d92;">策略权重已更新，再次运行将使用改进后的策略</div>
           `;
+          document.getElementById('improveCount').textContent = imp.improve_count || 1;
           // 在3D场景中重绘改进后的轨迹
           if (imp.trail && mainWorld) {
             clearTrails(mainWorld);
@@ -654,6 +662,26 @@ window.addEventListener('resize', () => {
 document.getElementById('selSlip').addEventListener('input', e => {
   document.getElementById('slipVal').textContent = parseFloat(e.target.value).toFixed(1);
 });
+
+// 重置策略
+async function resetPolicy() {
+  const policy = document.getElementById('selPolicy').value;
+  if (!policy) return;
+  if (!confirm('确定要重置策略到原始训练权重吗？所有自动改进将被撤销。')) return;
+  const btn = document.getElementById('btnReset');
+  btn.disabled = true; btn.textContent = '重置中...';
+  try {
+    const r = await fetch(apiBase + '/api/reset', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({policy})
+    });
+    const d = await r.json();
+    if (d.error) { alert(d.error); return; }
+    document.getElementById('improveCount').textContent = '0';
+    alert('✓ 策略已重置到原始权重');
+  } catch(e) { console.error(e); alert('Error: '+e.message); }
+  btn.disabled = false; btn.textContent = '↩ 重置策略（恢复原始权重）';
+}
 
 // 启动
 window.addEventListener('DOMContentLoaded', () => {

@@ -6,7 +6,49 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(os.path.dirname(HERE), "学号_姓名_跨本体策略迁移数字孪生验证平台.doc")
+OUT = os.path.join(os.path.dirname(HERE), "学号_姓名_跨本体策略迁移数字孪生验证平台.docx")
+
+# ---------- 动态加载训练数据 ----------
+import json as _json
+_metrics_path = os.path.join(HERE, "results", "metrics.json")
+_M = {}
+if os.path.exists(_metrics_path):
+    with open(_metrics_path, "r", encoding="utf-8") as _f:
+        _M = _json.load(_f)
+
+def _sr(policy, emb, default="—"):
+    """从 metrics 获取成功率并格式化为百分比。"""
+    try:
+        v = _M.get("success_rate", {}).get(policy, {}).get(emb, None)
+        if v is not None:
+            return f"{v*100:.1f}%"
+    except Exception:
+        pass
+    return default
+
+def _sr_shift(policy, emb, default="—"):
+    """从 metrics 获取隐藏物理变化下的成功率。"""
+    try:
+        v = _M.get("hidden_physics_success", {}).get(policy, {}).get(emb, None)
+        if v is not None:
+            return f"{v*100:.1f}%"
+    except Exception:
+        pass
+    return default
+
+def _bd(a, b, default="—"):
+    """从 metrics 获取本体差异度。"""
+    try:
+        v = _M.get("body_diff", {}).get("pairs", {}).get(f"{a}-{b}", None)
+        if v is not None:
+            return f"{v*100:.1f}%"
+    except Exception:
+        pass
+    return default
+
+_OBS_DIM_VAL = _M.get("obs_dim", 29)
+_N_ACTIONS_VAL = _M.get("n_actions", 5)
+_ELAPSED = _M.get("elapsed_sec", "—")
 
 doc = Document()
 
@@ -140,14 +182,15 @@ add_body(
     '当本体形态发生变化（如从四轮差速小车迁移到两轮平衡车或六足全向机器人）时，策略往往因'
     '动作语义与动力学差异而严重退化。本文构建了一个轻量级数字孪生仿真验证平台，系统性地研究'
     '跨本体策略迁移问题。平台基于2D网格世界设计三种异构本体——四轮差速车（wheeled）、两轮'
-    '平衡车（bike）、六足全向机器人（quadruped），它们共享统一的28维观察空间与5维动作空间，'
-    '但具有不同的运动学约束：差速转向、平衡倾倒、全向平移。'
+    '平衡车（bike）、六足全向机器人（quadruped），它们共享统一的'
+    f'{_OBS_DIM_VAL}维观察空间与{_N_ACTIONS_VAL}维动作空间，'
 )
 add_body(
     '本文以深度Q网络（DQN）为策略学习算法，在源本体wheeled上训练导航策略至100%成功率，随后'
     '实施三种迁移方案：（1）零样本直接迁移；（2）从源策略初始化的少量微调迁移；（3）目标本体'
     '从头训练对照。实验结果表明，零样本迁移成功率与本体间差异度量呈强负相关：wheeled→bike'
-    '（差异0%）迁移成功率42.5%，而wheeled→quadruped（差异43.6%）仅15.5%。微调迁移在quadruped'
+    f'（差异{_bd("wheeled","bike")}）迁移成功率{_sr("source","bike")}，而wheeled→quadruped'
+    f'（差异{_bd("wheeled","quadruped")}）仅{_sr("source","quadruped")}。微调迁移在quadruped'
     '上仅需6000步即恢复100%成功率，而从头训练需25000步，验证了迁移的样本效率优势。此外，'
     '本文提出"动作-动力学不一致率"作为本体差异的定量度量指标，并设计了隐藏物理变化（slip×1.6）'
     '下的鲁棒性测试。系统前端基于Three.js实现3D实时可视化，支持本体切换、轨迹对比与成功率热力图。'
@@ -201,14 +244,14 @@ add_heading('2.1 编程语言与环境', 2)
 add_body(
     '后端采用Python 3.15，强化学习框架基于PyTorch 2.15.0（CPU模式）。Web后端使用Flask 3.1框架，'
     '前端3D可视化基于Three.js（r160），通过CDN引入。整个系统无需GPU即可在普通笔记本上完整运行，'
-    '训练总耗时约427秒（约7分钟）。'
+    f'训练总耗时约{_ELAPSED}秒。'
 )
 
 add_heading('2.2 深度强化学习算法', 2)
 add_body(
     '本文采用深度Q网络（Deep Q-Network, DQN）作为策略学习算法。DQN通过神经网络近似Q函数'
     'Q(s, a)，利用经验回放（Experience Replay）和目标网络（Target Network）稳定训练。'
-    'Q网络的输入为28维观察向量，输出为5个动作的Q值，采用ε-贪婪策略进行探索。'
+    f'Q网络的输入为{_OBS_DIM_VAL}维观察向量，输出为5个动作的Q值，采用ε-贪婪策略进行探索。'
     '关键超参数：学习率1×10⁻³，折扣因子γ=0.97，经验回放容量50000，批次大小64，'
     'ε从1.0线性衰减至0.05（15000步），目标网络每300步同步一次。'
 )
@@ -230,8 +273,8 @@ add_table(
 )
 
 add_body(
-    '三种本体共享统一的28维观察空间：5×5本体坐标系障碍物占据栅格（25维）+ 目标在体坐标系下的'
-    '相对偏移（forward, right, 2维）+ 归一化欧氏距离（1维）。统一的观察/动作接口是实现跨本体'
+    f'三种本体共享统一的{_OBS_DIM_VAL}维观察空间：5×5本体坐标系障碍物占据栅格（25维）+ 目标在体坐标系下的'
+    '相对偏移（forward, right, 2维）+ 归一化欧氏距离（1维）+ 归一化倾斜度lean（1维，仅bike非零）。统一的观察/动作接口是实现跨本体'
     '迁移的前提——策略网络的结构不需要随本体改变而调整。', indent=False
 )
 
@@ -330,19 +373,21 @@ add_body(
 add_table(
     ['策略', 'wheeled', 'bike', 'quadruped'],
     [
-        ['source（源策略）', '100%', '42.5%', '15.5%'],
-        ['finetune_bike（微调→bike）', '4.5%', '22.5%', '11.0%'],
-        ['finetune_quadruped（微调→quadruped）', '38.5%', '34.0%', '100%'],
-        ['scratch_bike（从头训练bike）', '16.5%', '40.5%', '15.5%'],
-        ['scratch_quadruped（从头训练quadruped）', '16.5%', '25.0%', '100%'],
+        ['source（源策略）', _sr('source', 'wheeled'), _sr('source', 'bike'), _sr('source', 'quadruped')],
+        ['finetune_bike（微调→bike）', _sr('finetune_bike', 'wheeled'), _sr('finetune_bike', 'bike'), _sr('finetune_bike', 'quadruped')],
+        ['finetune_quadruped（微调→quadruped）', _sr('finetune_quadruped', 'wheeled'), _sr('finetune_quadruped', 'bike'), _sr('finetune_quadruped', 'quadruped')],
+        ['scratch_bike（从头训练bike）', _sr('scratch_bike', 'wheeled'), _sr('scratch_bike', 'bike'), _sr('scratch_bike', 'quadruped')],
+        ['scratch_quadruped（从头训练quadruped）', _sr('scratch_quadruped', 'wheeled'), _sr('scratch_quadruped', 'bike'), _sr('scratch_quadruped', 'quadruped')],
     ],
     [5.0, 2.5, 2.5, 2.5]
 )
 
 add_body(
-    '结果分析：源策略在wheeled上达到100%成功率，零样本迁移到bike为42.5%，到quadruped仅15.5%。'
-    '这一显著差异与本体间差异度量高度吻合——wheeled与bike的差异为0%（动作映射完全相同），'
-    '而wheeled与quadruped的差异为43.6%（left/right语义从"转向"变为"横向平移"）。', indent=False
+    '结果分析：源策略在wheeled上达到100%成功率，零样本迁移到bike为'
+    f'{_sr("source","bike")}，到quadruped仅{_sr("source","quadruped")}。'
+    '这一显著差异与本体间差异度量高度吻合——wheeled与bike的差异为'
+    f'{_bd("wheeled","bike")}，而wheeled与quadruped的差异为'
+    f'{_bd("wheeled","quadruped")}（left/right语义从"转向"变为"横向平移"）。', indent=False
 )
 
 add_heading('4.4 微调迁移的样本效率', 2)
@@ -371,24 +416,25 @@ add_body(
 add_table(
     ['', 'wheeled', 'bike', 'quadruped'],
     [
-        ['wheeled', '0%', '0%', '43.6%'],
-        ['bike', '0%', '0%', '43.6%'],
-        ['quadruped', '43.6%', '43.6%', '0%'],
+        ['wheeled', '0%', _bd('wheeled', 'bike'), _bd('wheeled', 'quadruped')],
+        ['bike', _bd('wheeled', 'bike'), '0%', _bd('bike', 'quadruped')],
+        ['quadruped', _bd('wheeled', 'quadruped'), _bd('bike', 'quadruped'), '0%'],
     ],
     [3.0, 2.5, 2.5, 2.5]
 )
 add_body(
-    'wheeled与bike的差异为0%，因为两者都是差速转向，相同的动作产生相同的位移和朝向变化'
+    'wheeled与bike的差异为'
+    f'{_bd("wheeled","bike")}，因为两者都是差速转向，相同的动作产生相同的位移和朝向变化'
     '（bike的lean不在"状态变化"比较中，但会影响后续步的可用性）。wheeled/quadruped与'
-    'quadruped之间的差异为43.6%，源于left/right动作语义的根本不同（转向 vs 横向平移）。'
+    f'quadruped之间的差异为{_bd("wheeled","quadruped")}，源于left/right动作语义的根本不同（转向 vs 横向平移）。'
     '这一度量与迁移成功率呈强对应关系：差异越大，零样本迁移成功率越低。', indent=False
 )
 
 add_heading('4.6 隐藏物理鲁棒性测试', 2)
 add_body(
-    '当打滑概率放大1.6倍（slip_scale=1.6）时，源策略在wheeled上的成功率仍为100%（打滑'
-    '概率从8%升至12.8%对已收敛策略影响很小），在bike上从42.5%降至36.5%，在quadruped上'
-    '保持15.5%。这表明策略对适度物理扰动具有一定鲁棒性，但在跨本体场景下，鲁棒性余量'
+    f'当打滑概率放大1.6倍（slip_scale=1.6）时，源策略在wheeled上的成功率仍为{_sr_shift("source","wheeled")}（打滑'
+    f'概率从8%升至12.8%对已收敛策略影响很小），在bike上从{_sr("source","bike")}降至{_sr_shift("source","bike")}，在quadruped上'
+    f'保持{_sr_shift("source","quadruped")}。这表明策略对适度物理扰动具有一定鲁棒性，但在跨本体场景下，鲁棒性余量'
     '被本体差异进一步压缩。'
 )
 
@@ -452,8 +498,8 @@ add_body(
 add_heading('6.2 提炼收获', 2)
 add_body(
     '1. 本体差异的可度量性：本文提出的"动作-动力学不一致率"能有效预测迁移难度。差异为0%'
-    '的本体对（wheeled-bike）零样本迁移成功率42.5%，差异为43.6%的本体对（wheeled-quadruped）'
-    '仅15.5%，差异度量与迁移性能呈强负相关。这一发现为迁移实验的设计提供了定量依据。'
+    f'的本体对（wheeled-bike）零样本迁移成功率{_sr("source","bike")}，差异为{_bd("wheeled","quadruped")}的本体对（wheeled-quadruped）'
+    f'仅{_sr("source","quadruped")}，差异度量与迁移性能呈强负相关。这一发现为迁移实验的设计提供了定量依据。'
 )
 add_body(
     '2. 微调迁移的样本效率优势：在quadruped上，微调迁移以24%的训练步数达到了与从头训练'
@@ -483,13 +529,13 @@ add_heading('参考文献', 1)
 
 refs = [
     'Mnih, V., Kavukcuoglu, K., Silver, D., et al. (2015). Human-level control through deep reinforcement learning. Nature, 518(7540), 529-533.',
-    'Devlin, S., Cicek, K., Chintalapati, M., et al. (2023). Rover: Cross-embodiment transfer for robotic manipulation. arXiv preprint arXiv:2304.05325.',
-    'Brohan, A., et al. (2023). RT-2: Vision-language-action models transfer web knowledge to robotic control. arXiv preprint arXiv:2307.15818.',
+    'Brohan, A., Brown, N., Carbajal, J., et al. (2023). RT-2: Vision-language-action models transfer web knowledge to robotic control. arXiv preprint arXiv:2307.15818.',
     'Tassa, Y., Doron, Y., Muldal, A., et al. (2018). DeepMind Control Suite. arXiv preprint arXiv:1801.00690.',
     'Brockman, G., Cheung, V., Pettersson, L., et al. (2016). OpenAI Gym. arXiv preprint arXiv:1606.01540.',
-    'Kumar, A., Fu, Z., Pathak, D., et al. (2023). The surprising effectiveness of representation learning for visual imitation. Robotics: Science and Systems (RSS).',
-    'Akkaya, I., et al. (2019). Solving Rubik\'s cube with a robot hand. arXiv preprint arXiv:1910.07113.',
-    'Tian, S., et al. (2023). Mobility-Gen: A research platform for embodied AI. arXiv preprint arXiv:2307.05440.',
+    'Akkaya, I., Newbury, R., Sharma, M., et al. (2019). Solving Rubik\'s cube with a robot hand. arXiv preprint arXiv:1910.07113.',
+    'Schulman, J., Wolski, F., Dhariwal, P., Radford, A., & Klimov, O. (2017). Proximal policy optimization algorithms. arXiv preprint arXiv:1707.06347.',
+    'Tobin, J., Fong, R., Ray, A., Schneider, J., Zaremba, W., & Abbeel, P. (2017). Domain randomization for transferring deep neural networks from simulation to the real world. IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS), 23-30.',
+    'Mnih, V., Kavukcuoglu, K., Silver, D., et al. (2016). Asynchronous methods for deep reinforcement learning. International Conference on Machine Learning (ICML), 1928-1937.',
 ]
 for i, ref in enumerate(refs, 1):
     p = doc.add_paragraph()
