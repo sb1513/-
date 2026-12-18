@@ -1,0 +1,195 @@
+{
+  "source": "wheeled",
+  "embodiments": [
+    "wheeled",
+    "bike",
+    "quadruped"
+  ],
+  "obs_dim": 28,
+  "n_actions": 5,
+  "training_source_steps": 25000,
+  "training_finetune_steps": 6000,
+  "training_scratch_steps": 25000,
+  "success_rate": {
+    "source": {
+      "wheeled": 1.0,
+      "bike": 0.425,
+      "quadruped": 0.155
+    },
+    "finetune_bike": {
+      "wheeled": 0.045,
+      "bike": 0.225,
+      "quadruped": 0.11
+    },
+    "finetune_quadruped": {
+      "wheeled": 0.385,
+      "bike": 0.34,
+      "quadruped": 1.0
+    },
+    "scratch_bike": {
+      "wheeled": 0.165,
+      "bike": 0.405,
+      "quadruped": 0.155
+    },
+    "scratch_quadruped": {
+      "wheeled": 0.165,
+      "bike": 0.25,
+      "quadruped": 1.0
+    }
+  },
+  "hidden_physics_success": {
+    "source": {
+      "wheeled": 1.0,
+      "bike": 0.365,
+      "quadruped": 0.155
+    },
+    "finetune_bike": {
+      "wheeled": 0.045,
+      "bike": 0.21,
+      "quadruped": 0.11
+    },
+    "finetune_quadruped": {
+      "wheeled": 0.35,
+      "bike": 0.3,
+      "quadruped": 1.0
+    },
+    "scratch_bike": {
+      "wheeled": 0.2,
+      "bike": 0.355,
+      "quadruped": 0.155
+    },
+    "scratch_quadruped": {
+      "wheeled": 0.2,
+      "bike": 0.195,
+      "quadruped": 1.0
+    }
+  },
+  "curves": {
+    "source": [
+      {
+        "steps": 5000,
+        "success": 0.03333333333333333
+      },
+      {
+        "steps": 10000,
+        "success": 0.6333333333333333
+      },
+      {
+        "steps": 15000,
+        "success": 0.7666666666666667
+      },
+      {
+        "steps": 20000,
+        "success": 0.55
+      },
+      {
+        "steps": 25000,
+        "success": 1.0
+      }
+    ],
+    "finetune_bike": [
+      {
+        "steps": 2000,
+        "success": 0.21666666666666667
+      },
+      {
+        "steps": 4000,
+        "success": 0.3
+      },
+      {
+        "steps": 6000,
+        "success": 0.16666666666666666
+      }
+    ],
+    "finetune_quadruped": [
+      {
+        "steps": 2000,
+        "success": 1.0
+      },
+      {
+        "steps": 4000,
+        "success": 1.0
+      },
+      {
+        "steps": 6000,
+        "success": 1.0
+      }
+    ],
+    "scratch_bike": [
+      {
+        "steps": 5000,
+        "success": 0.1
+      },
+      {
+        "steps": 10000,
+        "success": 0.21666666666666667
+      },
+      {
+        "steps": 15000,
+        "success": 0.16666666666666666
+      },
+      {
+        "steps": 20000,
+        "success": 0.36666666666666664
+      },
+      {
+        "steps": 25000,
+        "success": 0.15
+      }
+    ],
+    "scratch_quadruped": [
+      {
+        "steps": 5000,
+        "success": 1.0
+      },
+      {
+        "steps": 10000,
+        "success": 1.0
+      },
+      {
+        "steps": 15000,
+        "success": 1.0
+      },
+      {
+        "steps": 20000,
+        "success": 1.0
+      },
+      {
+        "steps": 25000,
+        "success": 1.0
+      }
+    ]
+  },
+  "body_diff": {
+    "matrix": [
+      [
+        0.0,
+        0.0,
+        0.43625
+      ],
+      [
+        0.0,
+        0.0,
+        0.43625
+      ],
+      [
+        0.43625,
+        0.43625,
+        0.0
+      ]
+    ],
+    "labels": [
+      "wheeled",
+      "bike",
+      "quadruped"
+    ],
+    "pairs": {
+      "wheeled-bike": 0.0,
+      "wheeled-quadruped": 0.43625,
+      "bike-quadruped": 0.43625
+    },
+    "samples": 800
+  },
+  "eval_episodes": 200,
+  "elapsed_sec": 427.5
+}

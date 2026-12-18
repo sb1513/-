@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>跨本体策略迁移数字孪生验证平台</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:'Segoe UI','Microsoft YaHei',sans-serif; background:#0a0e17; color:#e0e6ed; overflow-x:hidden; }
+  header { background:linear-gradient(135deg,#0d1320,#1a2332); padding:18px 30px; border-bottom:1px solid #1e2a3a; }
+  header h1 { font-size:22px; color:#4fc3f7; }
+  header p { font-size:13px; color:#6b7d92; margin-top:4px; }
+
+  .main { display:flex; gap:12px; padding:12px; height:calc(100vh - 70px); }
+
+  /* 左侧控制面板 */
+  .panel-left { width:260px; flex-shrink:0; background:#0d1320; border:1px solid #1e2a3a; border-radius:8px; padding:16px; overflow-y:auto; }
+  .panel-left h2 { font-size:14px; color:#4fc3f7; margin-bottom:12px; border-bottom:1px solid #1e2a3a; padding-bottom:8px; }
+  .ctrl-group { margin-bottom:16px; }
+  .ctrl-group label { display:block; font-size:12px; color:#8a9ba8; margin-bottom:4px; }
+  select, input[type=range], button { width:100%; padding:6px 8px; background:#1a2332; border:1px solid #2a3a4a; border-radius:4px; color:#e0e6ed; font-size:13px; }
+  select:hover, button:hover { border-color:#4fc3f7; }
+  button { cursor:pointer; background:linear-gradient(135deg,#1565c0,#0d47a1); border:none; font-weight:600; padding:8px; }
+  button:hover { background:linear-gradient(135deg,#1976d2,#1565c0); }
+  button:disabled { opacity:0.4; cursor:default; }
+
+  .info-box { background:#111824; border-radius:6px; padding:10px; margin-top:8px; font-size:12px; }
+  .info-box .label { color:#6b7d92; }
+  .info-box .val { color:#4fc3f7; font-weight:600; font-size:14px; }
+
+  .emb-icon { display:inline-block; width:12px; height:12px; border-radius:2px; margin-right:6px; vertical-align:middle; }
+  .emb-wheeled { background:#4fc3f7; }
+  .emb-bike { background:#ff9800; }
+  .emb-quadruped { background:#66bb6a; }
+
+  /* 中间3D可视化 */
+  .panel-center { flex:1; display:flex; flex-direction:column; gap:12px; min-width:0; }
+  .view-3d { flex:1; background:#0d1320; border:1px solid #1e2a3a; border-radius:8px; position:relative; overflow:hidden; }
+  .view-3d canvas { display:block; }
+  .view-title { position:absolute; top:8px; left:12px; font-size:13px; color:#4fc3f7; z-index:10; text-shadow:0 0 8px rgba(0,0,0,0.8); }
+  .view-badge { position:absolute; top:8px; right:12px; z-index:10; }
+  .badge { display:inline-block; padding:2px 10px; border-radius:12px; font-size:11px; font-weight:600; }
+  .badge-ok { background:rgba(76,175,80,0.2); color:#66bb6a; border:1px solid #66bb6a; }
+  .badge-fail { background:rgba(244,67,54,0.2); color:#ef5350; border:1px solid #ef5350; }
+
+  .compare-row { display:flex; gap:12px; height:200px; }
+  .compare-cell { flex:1; background:#0d1320; border:1px solid #1e2a3a; border-radius:8px; position:relative; overflow:hidden; }
+
+  /* 右侧数据面板 */
+  .panel-right { width:340px; flex-shrink:0; background:#0d1320; border:1px solid #1e2a3a; border-radius:8px; padding:16px; overflow-y:auto; }
+  .panel-right h2 { font-size:14px; color:#4fc3f7; margin-bottom:10px; border-bottom:1px solid #1e2a3a; padding-bottom:8px; }
+  .heatmap-table { width:100%; border-collapse:collapse; font-size:12px; margin-bottom:16px; }
+  .heatmap-table th, .heatmap-table td { text-align:center; padding:6px; border:1px solid #1e2a3a; }
+  .heatmap-table th { background:#111824; color:#8a9ba8; }
+  .heatmap-cell { font-weight:600; }
+  .sr-good { color:#66bb6a; background:rgba(76,175,80,0.1); }
+  .sr-mid  { color:#ff9800; background:rgba(255,152,0,0.1); }
+  .sr-bad  { color:#ef5350; background:rgba(244,67,54,0.1); }
+
+  .diff-table { width:100%; border-collapse:collapse; font-size:12px; margin-bottom:16px; }
+  .diff-table th, .diff-table td { text-align:center; padding:6px; border:1px solid #1e2a3a; }
+  .diff-table th { background:#111824; color:#8a9ba8; }
+
+  .stat-card { background:#111824; border-radius:6px; padding:10px; margin-bottom:8px; }
+  .stat-card .title { font-size:11px; color:#6b7d92; }
+  .stat-card .num { font-size:22px; font-weight:700; }
+  .stat-card .num.ok { color:#66bb6a; }
+  .stat-card .num.fail { color:#ef5350; }
+  .stat-card .desc { font-size:11px; color:#6b7d92; margin-top:2px; }
+
+  .loading { text-align:center; padding:40px; color:#6b7d92; }
+  .action-log { max-height:120px; overflow-y:auto; font-size:11px; font-family:monospace; background:#060a10; border-radius:4px; padding:8px; margin-top:8px; }
+  .action-log div { padding:1px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🤖 跨本体策略迁移数字孪生验证平台</h1>
+  <p>Cross-Embodiment Policy Transfer — Digital Twin Simulation & Verification</p>
+</header>
+
+<div class="main">
+  <!-- 左侧控制面板 -->
+  <div class="panel-left">
+    <h2>⚙ 实验控制</h2>
+    <div class="ctrl-group">
+      <label>策略 (Policy)</label>
+      <select id="selPolicy"><option value="">加载中...</option></select>
+    </div>
+    <div class="ctrl-group">
+      <label>本体形态 (Embodiment)</label>
+      <select id="selEmb">
+        <option value="wheeled">🚗 四轮小车 (Wheeled)</option>
+        <option value="bike">🚲 两轮平衡车 (Bike)</option>
+        <option value="quadruped">🕷️ 六足机器人 (Quadruped)</option>
+      </select>
+    </div>
+    <div class="ctrl-group">
+      <label>隐藏物理强度 (Slip Scale): <span id="slipVal">1.0</span></label>
+      <input type="range" id="selSlip" min="0" max="2" step="0.1" value="1.0">
+    </div>
+    <div class="ctrl-group">
+      <button id="btnRun" onclick="runRollout()">▶ 运行轨迹</button>
+    </div>
+    <div class="ctrl-group">
+      <button id="btnCompare" onclick="runCompare()">⇄ 三本体迁移对比</button>
+    </div>
+    <div class="ctrl-group">
+      <button id="btnHeatmap" onclick="loadMetrics()">📊 加载完整数据</button>
+    </div>
+
+    <h2 style="margin-top:20px;">📋 轨迹信息</h2>
+    <div class="info-box" id="rolloutInfo">
+      <div><span class="label">状态:</span> <span class="val">待运行</span></div>
+      <div><span class="label">步数:</span> --</div>
+      <div><span class="label">结果:</span> --</div>
+    </div>
+    <div class="action-log" id="actionLog"></div>
+  </div>
+
+  <!-- 中间3D可视化 -->
+  <div class="panel-center">
+    <div class="view-3d" id="mainView">
+      <div class="view-title">主视图 — 单本体轨迹</div>
+      <div class="view-badge" id="mainBadge"></div>
+    </div>
+    <div class="compare-row" id="compareRow" style="display:none;">
+      <div class="compare-cell" id="cmpWheeled"><div class="view-title"><span class="emb-icon emb-wheeled"></span>Wheeled</div><div class="view-badge" id="badgeWheeled"></div></div>
+      <div class="compare-cell" id="cmpBike"><div class="view-title"><span class="emb-icon emb-bike"></span>Bike</div><div class="view-badge" id="badgeBike"></div></div>
+      <div class="compare-cell" id="cmpQuadruped"><div class="view-title"><span class="emb-icon emb-quadruped"></span>Quadruped</div><div class="view-badge" id="badgeQuadruped"></div></div>
+    </div>
+  </div>
+
+  <!-- 右侧数据面板 -->
+  <div class="panel-right">
+    <h2>📊 迁移成功率</h2>
+    <div id="heatmapArea"><div class="loading">点击「加载完整数据」</div></div>
+
+    <h2 style="margin-top:16px;">📐 本体差异度量</h2>
+    <div id="diffArea"><div class="loading">点击「加载完整数据」</div></div>
+
+    <h2 style="margin-top:16px;">📈 关键指标</h2>
+    <div id="statArea"></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+// ============ 全局状态 ============
+const MAP_SIZE = 9;
+const CELL = 2.0; // 3D 中每格大小
+const WALL_H = 2.5;
+const COLORS = {
+  wheeled: 0x4fc3f7, bike: 0xff9800, quadruped: 0x66bb6a,
+  wall: 0x2a3a4a, floor: 0x0a0e17, grid: 0x1a2332,
+  goal: 0x00e676, start: 0xffeb3b, trail: 0x4fc3f7,
+};
+
+let mainScene, mainRenderer, mainCamera, mainWorld = null;
+let cmpScenes = {};
+let apiBase = '';
+
+// ============ Three.js 场景初始化 ============
+function createScene(container) {
+  const w = container.clientWidth || 400;
+  const h = container.clientHeight || 300;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x060a10);
+  scene.fog = new THREE.Fog(0x060a10, 20, 50);
+
+  const camera = new THREE.PerspectiveCamera(50, w/h, 0.1, 100);
+  camera.position.set(14, 16, 14);
+  camera.lookAt(0, 0, 0);
+
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setSize(w, h);
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+  container.appendChild(renderer.domElement);
+
+  // 灯光
+  scene.add(new THREE.AmbientLight(0x404858, 0.6));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8);
+  dl.position.set(10, 20, 10);
+  scene.add(dl);
+
+  // 地板
+  const totalSize = MAP_SIZE * CELL;
+  const floorGeo = new THREE.PlaneGeometry(totalSize, totalSize);
+  const floorMat = new THREE.MeshLambertMaterial({color: COLORS.floor});
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(0, -0.01, 0);
+  scene.add(floor);
+
+  // 网格线
+  const gridHelper = new THREE.GridHelper(totalSize, MAP_SIZE, 0x1e2a3a, 0x111824);
+  scene.add(gridHelper);
+
+  return {scene, camera, renderer, container, walls:[], robots:[], trails:[]};
+}
+
+function buildWalls(world, mapData) {
+  // 清除旧墙
+  world.walls.forEach(m => world.scene.remove(m));
+  world.walls = [];
+  if (!mapData) return;
+
+  const offset = (MAP_SIZE - 1) * CELL / 2;
+  for (let y=0; y<MAP_SIZE; y++) {
+    for (let x=0; x<MAP_SIZE; x++) {
+      if (mapData[y][x] > 0.5) {
+        const geo = new THREE.BoxGeometry(CELL*0.95, WALL_H, CELL*0.95);
+        const mat = new THREE.MeshLambertMaterial({color: COLORS.wall, transparent:true, opacity:0.85});
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(x*CELL - offset, WALL_H/2, y*CELL - offset);
+        world.scene.add(m);
+        world.walls.push(m);
+      }
+    }
+  }
+}
+
+function worldPos(gridX, gridY) {
+  const offset = (MAP_SIZE - 1) * CELL / 2;
+  return [gridX * CELL - offset, 0, gridY * CELL - offset];
+}
+
+function createRobot(world, embodiment, gridX, gridY, heading) {
+  const group = new THREE.Group();
+  const color = COLORS[embodiment];
+  const [px, , pz] = worldPos(gridX, gridY);
+  group.position.set(px, 0.5, pz);
+  group.rotation.y = -heading * Math.PI / 2;
+
+  if (embodiment === 'wheeled') {
+    // 四轮小车：底盘 + 4 轮
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.5, 1.0),
+      new THREE.MeshLambertMaterial({color}));
+    body.position.y = 0.3;
+    group.add(body);
+    for (let [dx,dz] of [[-0.5,-0.4],[0.5,-0.4],[-0.5,0.4],[0.5,0.4]]) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,0.15,12),
+        new THREE.MeshLambertMaterial({color:0x333}));
+      wheel.rotation.z = Math.PI/2;
+      wheel.position.set(dx, 0.15, dz);
+      group.add(wheel);
+    }
+    // 方向指示
+    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.5, 4),
+      new THREE.MeshLambertMaterial({color:0xffff00}));
+    arrow.rotation.x = -Math.PI/2;
+    arrow.position.set(0, 0.3, 0.6);
+    group.add(arrow);
+  } else if (embodiment === 'bike') {
+    // 两轮平衡车：2 轮 + 车架
+    for (let dx of [-0.4, 0.4]) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.3,0.12,16),
+        new THREE.MeshLambertMaterial({color:0x333}));
+      wheel.rotation.z = Math.PI/2;
+      wheel.position.set(dx, 0.3, 0);
+      group.add(wheel);
+    }
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.8, 1.0),
+      new THREE.MeshLambertMaterial({color}));
+    frame.position.y = 0.7;
+    group.add(frame);
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 0.1),
+      new THREE.MeshLambertMaterial({color:0x888}));
+    handle.position.set(0, 1.0, 0.4);
+    group.add(handle);
+  } else {
+    // 六足机器人：身体 + 6 腿
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.4, 1.0),
+      new THREE.MeshLambertMaterial({color}));
+    body.position.y = 0.5;
+    group.add(body);
+    for (let [dx,dz] of [[-0.5,-0.4],[0.5,-0.4],[-0.5,0],[0.5,0],[-0.5,0.4],[0.5,0.4]]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.06,0.5,6),
+        new THREE.MeshLambertMaterial({color:0x444}));
+      leg.position.set(dx, 0.25, dz);
+      leg.rotation.x = Math.PI/2;
+      group.add(leg);
+    }
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6),
+      new THREE.MeshLambertMaterial({color:0xff5722}));
+    eye.position.set(0, 0.5, 0.5);
+    group.add(eye);
+  }
+  world.scene.add(group);
+  return group;
+}
+
+function clearTrails(world) {
+  world.trails.forEach(t => world.scene.remove(t));
+  world.trails = [];
+}
+
+function drawTrail(world, trail, color) {
+  clearTrails(world);
+  const points = trail.map(([x,y,h,l]) => {
+    const [px,,pz] = worldPos(x, y);
+    return new THREE.Vector3(px, 0.3, pz);
+  });
+  if (points.length < 2) return;
+  const geo = new THREE.BufferGeometry().setFromPoints(points);
+  const mat = new THREE.LineBasicMaterial({color, linewidth:3, transparent:true, opacity:0.7});
+  const line = new THREE.Line(geo, mat);
+  world.scene.add(line);
+  world.trails.push(line);
+
+  // 轨迹点
+  for (let i=0; i<points.length; i+=3) {
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 4),
+      new THREE.MeshBasicMaterial({color}));
+    dot.position.copy(points[i]);
+    world.scene.add(dot);
+    world.trails.push(dot);
+  }
+}
+
+function addGoalMarker(world, goalPos) {
+  const [px,,pz] = worldPos(goalPos[0], goalPos[1]);
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.5, 0.8, 16),
+    new THREE.MeshBasicMaterial({color: COLORS.goal, side: THREE.DoubleSide, transparent:true, opacity:0.8})
+  );
+  ring.rotation.x = -Math.PI/2;
+  ring.position.set(px, 0.05, pz);
+  world.scene.add(ring);
+  world.trails.push(ring);
+
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.3, 0.3, WALL_H, 8),
+    new THREE.MeshBasicMaterial({color: COLORS.goal, transparent:true, opacity:0.15})
+  );
+  beam.position.set(px, WALL_H/2, pz);
+  world.scene.add(beam);
+  world.trails.push(beam);
+}
+
+function animateRobot(robot, trail, step, embodiment) {
+  if (step >= trail.length) return false;
+  const [x, y, h, lean] = trail[step];
+  const [px,,pz] = worldPos(x, y);
+  robot.position.x = px;
+  robot.position.z = pz;
+  robot.rotation.y = -h * Math.PI / 2;
+  if (embodiment === 'bike' && lean > 0) {
+    robot.rotation.z = lean * 0.3;
+  } else {
+    robot.rotation.z = 0;
+  }
+  return true;
+}
+
+// ============ 渲染循环 ============
+let animStep = 0;
+let animTrail = null;
+let animRobot = null;
+let animEmbodiment = 'wheeled';
+let animating = false;
+
+function renderLoop() {
+  requestAnimationFrame(renderLoop);
+  if (mainWorld) {
+    mainWorld.renderer.render(mainWorld.scene, mainWorld.camera);
+  }
+  for (let k in cmpScenes) {
+    const w = cmpScenes[k];
+    w.renderer.render(w.scene, w.camera);
+  }
+  // 机器人动画
+  if (animating && animTrail && animRobot) {
+    if (!animateRobot(animRobot, animTrail, animStep, animEmbodiment)) {
+      animating = false;
+    }
+    animStep++;
+  }
+}
+
+// ============ API 调用 ============
+async function loadPolicies() {
+  try {
+    const r = await fetch(apiBase + '/api/policies');
+    const d = await r.json();
+    const sel = document.getElementById('selPolicy');
+    sel.innerHTML = '';
+    d.policies.forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p; opt.textContent = p;
+      sel.appendChild(opt);
+    });
+    if (d.policies.includes('source')) sel.value = 'source';
+  } catch(e) { console.error(e); }
+}
+
+async function runRollout() {
+  const policy = document.getElementById('selPolicy').value;
+  const emb = document.getElementById('selEmb').value;
+  const slip = parseFloat(document.getElementById('selSlip').value);
+  document.getElementById('slipVal').textContent = slip.toFixed(1);
+
+  if (!policy) return;
+  const btn = document.getElementById('btnRun');
+  btn.disabled = true; btn.textContent = '运行中...';
+
+  try {
+    const r = await fetch(apiBase + '/api/rollout', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({policy, embodiment:emb, slip_scale:slip, seed:7})
+    });
+    const d = await r.json();
+    if (d.error) { alert(d.error); return; }
+
+    // 构建地图
+    if (!mainWorld) {
+      mainWorld = createScene(document.getElementById('mainView'));
+    }
+    buildWalls(mainWorld, d.map);
+    clearTrails(mainWorld);
+    addGoalMarker(mainWorld, d.goal);
+
+    // 移除旧机器人
+    if (animRobot) mainWorld.scene.remove(animRobot);
+    animRobot = createRobot(mainWorld, emb, d.trail[0][0], d.trail[0][1], d.trail[0][2]);
+    animTrail = d.trail;
+    animStep = 0;
+    animEmbodiment = emb;
+    animating = true;
+
+    // 绘制完整轨迹线
+    drawTrail(mainWorld, d.trail, COLORS[emb]);
+
+    // 信息面板
+    const info = document.getElementById('rolloutInfo');
+    const resultText = d.success ? '<span style="color:#66bb6a;">✓ 成功到达目标</span>' :
+                       d.fell ? '<span style="color:#ef5350;">✗ 摔倒失败</span>' :
+                       '<span style="color:#ff9800;">✗ 超时未到达</span>';
+    info.innerHTML = `
+      <div><span class="label">策略:</span> ${d.policy}</div>
+      <div><span class="label">本体:</span> ${emb}</div>
+      <div><span class="label">步数:</span> <span class="val">${d.steps}</span></div>
+      <div><span class="label">结果:</span> ${resultText}</div>
+      <div><span class="label">Slip:</span> ${slip.toFixed(1)}</div>
+    `;
+
+    // Badge
+    const badge = document.getElementById('mainBadge');
+    badge.innerHTML = d.success ? '<span class="badge badge-ok">SUCCESS</span>' :
+                      '<span class="badge badge-fail">FAIL</span>';
+
+    // 动作日志
+    const log = document.getElementById('actionLog');
+    const labels = d.action_labels || ['forward','backward','left','right','wait'];
+    log.innerHTML = d.actions.map((a,i) => `<div>[${i+1}] ${labels[a]||a}</div>`).join('');
+  } catch(e) { console.error(e); alert('Error: '+e.message); }
+  btn.disabled = false; btn.textContent = '▶ 运行轨迹';
+}
+
+async function runCompare() {
+  const policy = document.getElementById('selPolicy').value;
+  const slip = parseFloat(document.getElementById('selSlip').value);
+  if (!policy) return;
+
+  const btn = document.getElementById('btnCompare');
+  btn.disabled = true; btn.textContent = '运行中...';
+
+  try {
+    const r = await fetch(apiBase + `/api/compare?policy=${policy}&slip_scale=${slip}&seed=7`);
+    const d = await r.json();
+    if (d.error) { alert(d.error); return; }
+
+    document.getElementById('compareRow').style.display = 'flex';
+
+    // 初始化三个对比视图
+    const cells = {wheeled:'cmpWheeled', bike:'cmpBike', quadruped:'cmpQuadruped'};
+    for (let emb of d.embodiments) {
+      if (!cmpScenes[emb]) {
+        cmpScenes[emb] = createScene(document.getElementById(cells[emb]));
+      }
+      const w = cmpScenes[emb];
+      buildWalls(w, d.map);
+      clearTrails(w);
+      addGoalMarker(w, d.goal);
+      drawTrail(w, d.results[emb].trail, COLORS[emb]);
+
+      // Badge
+      const bd = d.results[emb];
+      const badgeEl = document.getElementById('badge'+emb.charAt(0).toUpperCase()+emb.slice(1));
+      badgeEl.innerHTML = bd.success ? '<span class="badge badge-ok">✓ '+bd.steps+'步</span>' :
+                          bd.fell ? '<span class="badge badge-fail">✗ 摔倒</span>' :
+                          '<span class="badge badge-fail">✗ 超时</span>';
+    }
+  } catch(e) { console.error(e); alert('Error: '+e.message); }
+  btn.disabled = false; btn.textContent = '⇄ 三本体迁移对比';
+}
+
+async function loadMetrics() {
+  try {
+    const r = await fetch(apiBase + '/api/metrics');
+    if (!r.ok) { document.getElementById('heatmapArea').innerHTML = '<div class="loading">数据未就绪，请先运行训练</div>'; return; }
+    const d = await r.json();
+
+    // 成功率热力图
+    const embs = d.embodiments || ['wheeled','bike','quadruped'];
+    const policies = Object.keys(d.success_rate || {});
+    let html = '<table class="heatmap-table"><tr><th>策略 \\ 本体</th>';
+    embs.forEach(e => { html += `<th><span class="emb-icon emb-${e}"></span>${e}</th>`; });
+    html += '</tr>';
+    policies.forEach(p => {
+      html += `<tr><td>${p}</td>`;
+      embs.forEach(e => {
+        const v = (d.success_rate[p]||{})[e];
+        const cls = v===undefined ? '' : v>=0.7?'sr-good':v>=0.3?'sr-mid':'sr-bad';
+        html += `<td class="heatmap-cell ${cls}">${v===undefined?'--':(v*100).toFixed(0)+'%'}</td>`;
+      });
+      html += '</tr>';
+    });
+    html += '</table>';
+    document.getElementById('heatmapArea').innerHTML = html;
+
+    // 本体差异度量
+    const bd = d.body_diff || {};
+    const labels = bd.labels || embs;
+    const mat = bd.matrix || [];
+    let dh = '<table class="diff-table"><tr><th></th>';
+    labels.forEach(l => dh += `<th>${l}</th>`);
+    dh += '</tr>';
+    labels.forEach((l,i) => {
+      dh += `<tr><td>${l}</td>`;
+      labels.forEach((l2,j) => {
+        const v = mat[i] ? mat[i][j] : undefined;
+        dh += `<td class="heatmap-cell">${v===undefined?'—':(v*100).toFixed(0)+'%'}</td>`;
+      });
+      dh += '</tr>';
+    });
+    dh += '</table>';
+    if (bd.pairs) {
+      dh += '<div style="font-size:11px;color:#6b7d92;margin-top:4px;">动作-动力学不一致率:</div>';
+      for (let k in bd.pairs) {
+        dh += `<div style="font-size:11px;">${k}: ${(bd.pairs[k]*100).toFixed(0)}%</div>`;
+      }
+    }
+    document.getElementById('diffArea').innerHTML = dh;
+
+    // 统计卡片
+    let sh = '';
+    const src = d.success_rate?.source || {};
+    const zeroW = (src.wheeled||0)*100;
+    const zeroB = (src.bike||0)*100;
+    const zeroQ = (src.quadruped||0)*100;
+    sh += `<div class="stat-card"><div class="title">源本体 (wheeled) 成功率</div><div class="num ok">${zeroW.toFixed(0)}%</div><div class="desc">零样本部署</div></div>`;
+    sh += `<div class="stat-card"><div class="title">→ bike 零样本迁移</div><div class="num ${zeroB>=50?'ok':'fail'}">${zeroB.toFixed(0)}%</div><div class="desc">直接迁移，无微调</div></div>`;
+    sh += `<div class="stat-card"><div class="title">→ quadruped 零样本迁移</div><div class="num ${zeroQ>=50?'ok':'fail'}">${zeroQ.toFixed(0)}%</div><div class="desc">直接迁移，无微调</div></div>`;
+
+    // 微调 vs 从头训练
+    for (let t of ['bike','quadruped']) {
+      const ft = d.success_rate?.[`finetune_${t}`]?.[t];
+      const sc = d.success_rate?.[`scratch_${t}`]?.[t];
+      if (ft!==undefined && sc!==undefined) {
+        sh += `<div class="stat-card"><div class="title">${t}: 微调 vs 从头训练</div><div class="num">${(ft*100).toFixed(0)}% / ${(sc*100).toFixed(0)}%</div><div class="desc">微调${FINETUNE_STEPS_D(d)}步 vs 从头${d.training_scratch_steps||'--'}步</div></div>`;
+      }
+    }
+
+    // 隐藏物理
+    const hp = d.hidden_physics_success?.source || {};
+    const hpW = (hp.wheeled||0)*100;
+    sh += `<div class="stat-card"><div class="title">隐藏物理变化 (slip×1.6) wheeled</div><div class="num ${hpW>=50?'ok':'fail'}">${hpW.toFixed(0)}%</div><div class="desc">策略鲁棒性测试</div></div>`;
+
+    sh += `<div class="stat-card"><div class="title">训练总耗时</div><div class="num" style="color:#4fc3f7;">${d.elapsed_sec||'--'}s</div></div>`;
+    document.getElementById('statArea').innerHTML = sh;
+  } catch(e) { console.error(e); }
+}
+
+function FINETUNE_STEPS_D(d) { return d.training_finetune_steps || '--'; }
+
+// ============ 初始化 ============
+window.addEventListener('resize', () => {
+  if (mainWorld) {
+    const c = mainWorld.container;
+    mainWorld.renderer.setSize(c.clientWidth, c.clientHeight);
+    mainWorld.camera.aspect = c.clientWidth / c.clientHeight;
+    mainWorld.camera.updateProjectionMatrix();
+  }
+  for (let k in cmpScenes) {
+    const w = cmpScenes[k];
+    w.renderer.setSize(w.container.clientWidth, w.container.clientHeight);
+    w.camera.aspect = w.container.clientWidth / w.container.clientHeight;
+    w.camera.updateProjectionMatrix();
+  }
+});
+
+// Slip scale slider
+document.getElementById('selSlip').addEventListener('input', e => {
+  document.getElementById('slipVal').textContent = parseFloat(e.target.value).toFixed(1);
+});
+
+// 启动
+window.addEventListener('DOMContentLoaded', () => {
+  mainWorld = createScene(document.getElementById('mainView'));
+  renderLoop();
+  loadPolicies();
+  loadMetrics();
+});
+</script>
+</body>
+</html>
