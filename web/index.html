@@ -76,6 +76,25 @@
   @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:0.6;} }
   .improve-result { background:#111824; border:1px solid #66bb6a; border-radius:6px; padding:10px; margin-top:8px; font-size:12px; display:none; }
   .improve-result.active { display:block; }
+
+  /* 当前选择高亮 */
+  .heatmap-cell.hl { outline:2px solid #4fc3f7; outline-offset:-2px; box-shadow:0 0 8px rgba(79,195,247,0.6); }
+  .heatmap-cell.hl-row:not(.hl) { background:rgba(79,195,247,0.08); }
+
+  /* 实时实测累计 */
+  .live-stat { display:flex; gap:10px; flex-wrap:wrap; }
+  .live-stat .chip { flex:1; min-width:70px; background:#0a0e17; border:1px solid #2a3a4a; border-radius:6px; padding:8px; text-align:center; }
+  .live-stat .chip .n { font-size:20px; font-weight:700; }
+  .live-stat .chip .t { font-size:10px; color:#6b7d92; margin-top:2px; }
+  .live-stat .chip.ok .n { color:#66bb6a; }
+  .live-stat .chip.fail .n { color:#ef5350; }
+  .live-stat .chip.warn .n { color:#ff9800; }
+  .live-stat .chip.info .n { color:#4fc3f7; }
+  .live-empty { color:#6b7d92; font-size:12px; padding:20px; text-align:center; }
+  .live-row { display:flex; justify-content:space-between; font-size:12px; padding:4px 0; border-bottom:1px dashed #1e2a3a; }
+  .live-row .pl { color:#8a9ba8; }
+  .live-row .sr { font-weight:700; }
+  .live-row.cur { background:rgba(79,195,247,0.08); border-radius:4px; padding:4px 6px; }
 </style>
 </head>
 <body>
@@ -114,6 +133,9 @@
       <button id="btnHeatmap" onclick="loadMetrics()">📊 加载完整数据</button>
     </div>
     <div class="ctrl-group">
+      <button id="btnImprove" onclick="improvePolicy()" style="background:linear-gradient(135deg,#1565c0,#1976d2);display:none;">🔧 训练改进策略</button>
+    </div>
+    <div class="ctrl-group">
       <button id="btnReset" onclick="resetPolicy()" style="background:linear-gradient(135deg,#c62828,#b71c1c);">↩ 重置策略（恢复原始权重）</button>
     </div>
 
@@ -122,10 +144,10 @@
       <div><span class="label">状态:</span> <span class="val">待运行</span></div>
       <div><span class="label">步数:</span> --</div>
       <div><span class="label">结果:</span> --</div>
-      <div><span class="label">自动改进次数:</span> <span id="improveCount">0</span></div>
+      <div><span class="label">改进次数:</span> <span id="improveCount">0</span></div>
     </div>
     <div class="action-log" id="actionLog"></div>
-    <div class="improve-banner" id="improveBanner">🔄 策略摔倒失败，正在自动训练改进...</div>
+    <div class="improve-banner" id="improveBanner">🔄 正在训练改进策略...</div>
     <div class="improve-result" id="improveResult"></div>
   </div>
 
@@ -152,6 +174,9 @@
 
     <h2 style="margin-top:16px;">📈 关键指标</h2>
     <div id="statArea"></div>
+
+    <h2 style="margin-top:16px;">🧪 实时实测累计</h2>
+    <div id="liveArea"><div class="live-empty">运行轨迹后会在此累计实测结果</div></div>
   </div>
 </div>
 
@@ -170,6 +195,11 @@ const COLORS = {
 let mainScene, mainRenderer, mainCamera, mainWorld = null;
 let cmpScenes = {};
 let apiBase = '';
+
+// ============ 实时实测累计状态 ============
+let cachedMetrics = null;           // 缓存 /api/metrics 的结果
+let liveStats = {};                 // key: "policy|emb" → {ok, fell, timeout, total}
+let currentHighlight = {policy:'', emb:''};
 
 // ============ Three.js 场景初始化 ============
 function createScene(container) {
@@ -389,6 +419,138 @@ function renderLoop() {
   }
 }
 
+// ============ 实时实测累计 & 选择高亮 ============
+function liveKey(policy, emb) { return policy + '|' + emb; }
+
+function recordLive(policy, emb, success, fell) {
+  const k = liveKey(policy, emb);
+  if (!liveStats[k]) liveStats[k] = {ok:0, fell:0, timeout:0, total:0};
+  const s = liveStats[k];
+  s.total++;
+  if (success) s.ok++;
+  else if (fell) s.fell++;
+  else s.timeout++;
+  renderLiveArea();
+}
+
+function renderLiveArea() {
+  const area = document.getElementById('liveArea');
+  const keys = Object.keys(liveStats);
+  if (!keys.length) { area.innerHTML = '<div class="live-empty">运行轨迹后会在此累计实测结果</div>'; return; }
+
+  // 当前选择的统计卡片
+  const cur = document.getElementById('selPolicy');
+  const curEmb = document.getElementById('selEmb');
+  const curVal = cur ? cur.value : '';
+  const curEmbVal = curEmb ? curEmb.value : '';
+  const curKey = curVal ? liveKey(curVal, curEmbVal) : '';
+  const curS = liveStats[curKey] || {ok:0, fell:0, timeout:0, total:0};
+  const curRate = curS.total ? (curS.ok/curS.total*100) : 0;
+
+  let html = '<div class="live-stat" style="margin-bottom:10px;">';
+  html += `<div class="chip ${curS.total?'info':''}"><div class="n">${curS.total}</div><div class="t">当前组合·总跑次</div></div>`;
+  html += `<div class="chip ok"><div class="n">${curS.ok}</div><div class="t">成功</div></div>`;
+  html += `<div class="chip fail"><div class="n">${curS.fell}</div><div class="t">摔倒</div></div>`;
+  html += `<div class="chip warn"><div class="n">${curS.timeout}</div><div class="t">超时</div></div>`;
+  html += `<div class="chip ${curRate>=50?'ok':'fail'}"><div class="n">${curRate.toFixed(0)}%</div><div class="t">实测成功率</div></div>`;
+  html += '</div>';
+
+  // 训练值 vs 实测值对比（仅当前组合）
+  if (cachedMetrics && curS.total && curVal) {
+    const tr = (cachedMetrics.success_rate||{})[curVal];
+    const trVal = tr ? tr[curEmbVal] : undefined;
+    if (trVal !== undefined) {
+      const diff = curRate - trVal*100;
+      const dc = diff>=0 ? '#66bb6a' : '#ff9800';
+      html += `<div style="font-size:11px;color:#6b7d92;margin-bottom:8px;">训练统计 ${curEmbVal}=${(trVal*100).toFixed(0)}% | 实测 ${(curRate).toFixed(0)}% <span style="color:${dc};">(${diff>=0?'+':''}${diff.toFixed(0)}%)</span></div>`;
+    }
+  }
+
+  // 全部组合列表
+  html += '<div style="font-size:11px;color:#6b7d92;margin-bottom:4px;">全部实测组合：</div>';
+  keys.sort((a,b) => {
+    if (a===curKey) return -1; if (b===curKey) return 1;
+    return liveStats[b].total - liveStats[a].total;
+  }).forEach(k => {
+    const s = liveStats[k];
+    const [p, e] = k.split('|');
+    const rate = s.total ? (s.ok/s.total*100) : 0;
+    const isCur = k === curKey;
+    const rc = rate>=50 ? '#66bb6a' : (rate>=1 ? '#ff9800' : '#ef5350');
+    html += `<div class="live-row ${isCur?'cur':''}"><span class="pl">${p} → ${e} (${s.total}次)</span><span class="sr" style="color:${rc};">${rate.toFixed(0)}% ✓${s.ok} ✗${s.fell+s.timeout}</span></div>`;
+  });
+
+  area.innerHTML = html;
+}
+
+function highlightSelection() {
+  const policy = document.getElementById('selPolicy').value;
+  const emb = document.getElementById('selEmb').value;
+  currentHighlight = {policy, emb};
+
+  // 热力图高亮
+  document.querySelectorAll('.heatmap-cell.hl, .heatmap-cell.hl-row').forEach(c => {
+    c.classList.remove('hl','hl-row');
+  });
+  const rows = document.querySelectorAll('#heatmapArea table tbody tr');
+  let found = false;
+  rows.forEach(row => {
+    const tds = row.querySelectorAll('td');
+    if (tds.length && tds[0].textContent.trim() === policy) {
+      found = true;
+      tds.forEach(td => td.classList.add('hl-row'));
+      if (emb) {
+        const embs = (cachedMetrics && cachedMetrics.embodiments) || ['wheeled','bike','quadruped'];
+        const idx = embs.indexOf(emb);
+        if (idx>=0 && tds[idx+1]) tds[idx+1].classList.add('hl');
+      }
+    }
+  });
+
+  // 关键指标卡刷新为当前策略明细
+  renderDetailCards(policy, emb);
+  // 实时区也刷新（高亮当前行）
+  renderLiveArea();
+}
+
+function renderDetailCards(policy, emb) {
+  if (!cachedMetrics) return;
+  const d = cachedMetrics;
+  const sr = d.success_rate || {};
+  const pol = sr[policy] || {};
+  let sh = '';
+
+  // 该策略在三种本体上的成功率
+  const embs = d.embodiments || ['wheeled','bike','quadruped'];
+  embs.forEach(e => {
+    const v = pol[e];
+    const cls = v===undefined ? '' : v>=0.7?'ok':v>=0.3?'':'fail';
+    const cur = e===emb ? 'border-color:#4fc3f7;box-shadow:0 0 6px rgba(79,195,247,0.4);' : '';
+    sh += `<div class="stat-card" style="${cur}"><div class="title">${policy} → ${e}${e===emb?'  ◀ 当前':''}</div><div class="num ${cls}">${v===undefined?'--':(v*100).toFixed(0)+'%'}</div><div class="desc">训练评测成功率</div></div>`;
+  });
+
+  // 隐藏物理
+  const hp = (d.hidden_physics_success||{})[policy] || {};
+  const hpCur = hp[emb];
+  if (hpCur !== undefined) {
+    sh += `<div class="stat-card"><div class="title">${policy} 隐藏物理 (slip×1.6) on ${emb}</div><div class="num ${hpCur>=0.5?'ok':'fail'}">${(hpCur*100).toFixed(0)}%</div><div class="desc">鲁棒性测试</div></div>`;
+  }
+
+  // 微调 vs 从头（若该策略是 finetune_xxx）
+  const m = policy.match(/^finetune_(.+)$/);
+  if (m) {
+    const t = m[1];
+    const ft = sr[policy] && sr[policy][t];
+    const sc = sr['scratch_'+t] && sr['scratch_'+t][t];
+    if (ft!==undefined && sc!==undefined) {
+      sh += `<div class="stat-card"><div class="title">${t}: 微调 vs 从头训练</div><div class="num">${(ft*100).toFixed(0)}% / ${(sc*100).toFixed(0)}%</div><div class="desc">微调${d.training_finetune_steps||'?'}步 vs 从头${d.training_scratch_steps||'?'}步</div></div>`;
+    }
+  }
+
+  sh += `<div class="stat-card"><div class="title">训练总耗时</div><div class="num" style="color:#4fc3f7;">${d.elapsed_sec||'--'}s</div></div>`;
+  document.getElementById('statArea').innerHTML = sh;
+}
+
 // ============ API 调用 ============
 async function loadPolicies() {
   try {
@@ -406,6 +568,10 @@ async function loadPolicies() {
     // 默认选 source
     const src = d.policies.find(p => p.id === 'source');
     if (src) sel.value = 'source';
+    // 选择变化时刷新高亮/明细/实时区
+    sel.addEventListener('change', highlightSelection);
+    document.getElementById('selEmb').addEventListener('change', highlightSelection);
+    highlightSelection();
   } catch(e) { console.error(e); }
 }
 
@@ -425,7 +591,7 @@ async function runRollout() {
       body: JSON.stringify({policy, embodiment:emb, slip_scale:slip, seed:7})
     });
     const d = await r.json();
-    if (d.error) { alert(d.error); return; }
+    if (d.error) { alert(d.error); btn.disabled = false; btn.textContent = '▶ 运行轨迹'; return; }
 
     // 构建地图
     if (!mainWorld) {
@@ -457,6 +623,7 @@ async function runRollout() {
       <div><span class="label">步数:</span> <span class="val">${d.steps}</span></div>
       <div><span class="label">结果:</span> ${resultText}</div>
       <div><span class="label">Slip:</span> ${slip.toFixed(1)}</div>
+      <div><span class="label">改进次数:</span> <span id="improveCount">${d.improve_count || 0}</span></div>
     `;
 
     // Badge
@@ -472,54 +639,27 @@ async function runRollout() {
     // 改进次数
     document.getElementById('improveCount').textContent = d.improve_count || 0;
 
-    // 摔倒失败时自动训练改进
+    // 累计实测结果（原始运行结果；若摔倒后自动改进成功则不重复计入）
+    recordLive(policy, emb, d.success, d.fell);
+
+    // 失败时显示"训练改进"按钮，由用户决定是否改进（不再自动触发）
     const improveBanner = document.getElementById('improveBanner');
     const improveResult = document.getElementById('improveResult');
+    const btnImprove = document.getElementById('btnImprove');
     improveBanner.classList.remove('active');
     improveResult.classList.remove('active');
-    if (d.fell) {
-      improveBanner.classList.add('active');
-      improveResult.classList.remove('active');
-      try {
-        const impResp = await fetch(apiBase + '/api/improve', {
-          method:'POST', headers:{'Content-Type':'application/json'},
-          body: JSON.stringify({policy, embodiment:emb, steps:3000, slip_scale:slip, seed:7})
-        });
-        const imp = await impResp.json();
-        improveBanner.classList.remove('active');
-        if (imp.error) {
-          improveResult.classList.add('active');
-          improveResult.innerHTML = '<span style="color:#ef5350;">改进失败: ' + imp.error + '</span>';
-        } else {
-          improveResult.classList.add('active');
-          const impResultText = imp.success ? '<span style="color:#66bb6a;">✓ 改进后成功到达目标！</span>' :
-                                imp.fell ? '<span style="color:#ff9800;">改进后仍摔倒，继续训练可进一步提升</span>' :
-                                '<span style="color:#ff9800;">改进后超时，建议再次运行</span>';
-          improveResult.innerHTML = `
-            <div style="margin-bottom:4px;"><b>🔧 自动训练改进完成</b></div>
-            <div><span class="label">训练步数:</span> ${imp.train_steps}</div>
-            <div><span class="label">改进后步数:</span> ${imp.steps}</div>
-            <div><span class="label">改进后结果:</span> ${impResultText}</div>
-            <div style="margin-top:4px;font-size:11px;color:#6b7d92;">策略权重已更新，再次运行将使用改进后的策略</div>
-          `;
-          document.getElementById('improveCount').textContent = imp.improve_count || 1;
-          // 在3D场景中重绘改进后的轨迹
-          if (imp.trail && mainWorld) {
-            clearTrails(mainWorld);
-            addGoalMarker(mainWorld, imp.goal || d.goal);
-            drawTrail(mainWorld, imp.trail, COLORS[emb]);
-            if (animRobot) mainWorld.scene.remove(animRobot);
-            animRobot = createRobot(mainWorld, emb, imp.trail[0][0], imp.trail[0][1], imp.trail[0][2]);
-            animTrail = imp.trail;
-            animStep = 0;
-            animEmbodiment = emb;
-            animating = true;
-            // 更新 badge
-            badge.innerHTML = imp.success ? '<span class="badge badge-ok">IMPROVED ✓</span>' :
-                              '<span class="badge badge-fail">IMPROVED</span>';
-          }
-        }
-      } catch(ie) { console.error(ie); improveBanner.classList.remove('active'); }
+    improveResult.innerHTML = '';
+    if (d.fell || (!d.success && d.steps >= (d.budget || 180))) {
+      // 失败（摔倒或超时）：显示改进按钮和提示，不自动训练
+      btnImprove.style.display = '';
+      improveResult.classList.add('active');
+      improveResult.innerHTML = `
+        <div><b style="color:#ff9800;">⚠ 策略${d.fell ? '摔倒' : '超时'}失败</b></div>
+        <div style="margin-top:2px;color:#8a9ba8;">点击上方「🔧 训练改进策略」按钮手动发起改进，或继续运行观察当前策略表现。</div>
+      `;
+    } else {
+      // 成功：隐藏改进按钮
+      btnImprove.style.display = 'none';
     }
   } catch(e) { console.error(e); alert('Error: '+e.message); }
   btn.disabled = false; btn.textContent = '▶ 运行轨迹';
@@ -536,7 +676,7 @@ async function runCompare() {
   try {
     const r = await fetch(apiBase + `/api/compare?policy=${policy}&slip_scale=${slip}&seed=7`);
     const d = await r.json();
-    if (d.error) { alert(d.error); return; }
+    if (d.error) { alert(d.error); btn.disabled = false; btn.textContent = '⇄ 三本体迁移对比'; return; }
 
     document.getElementById('compareRow').style.display = 'flex';
 
@@ -558,21 +698,27 @@ async function runCompare() {
       badgeEl.innerHTML = bd.success ? '<span class="badge badge-ok">✓ '+bd.steps+'步</span>' :
                           bd.fell ? '<span class="badge badge-fail">✗ 摔倒</span>' :
                           '<span class="badge badge-fail">✗ 超时</span>';
+      // 累计实测结果
+      recordLive(policy, emb, bd.success, bd.fell);
     }
   } catch(e) { console.error(e); alert('Error: '+e.message); }
   btn.disabled = false; btn.textContent = '⇄ 三本体迁移对比';
 }
 
+function FINETUNE_STEPS_D(d) { return d.training_finetune_steps || '--'; }
+
+// loadMetrics：渲染热力图/差异度量后缓存并触发高亮
 async function loadMetrics() {
   try {
     const r = await fetch(apiBase + '/api/metrics');
     if (!r.ok) { document.getElementById('heatmapArea').innerHTML = '<div class="loading">数据未就绪，请先运行训练</div>'; return; }
     const d = await r.json();
+    cachedMetrics = d;
 
     // 成功率热力图
     const embs = d.embodiments || ['wheeled','bike','quadruped'];
     const policies = Object.keys(d.success_rate || {});
-    let html = '<table class="heatmap-table"><tr><th>策略 \\ 本体</th>';
+    let html = '<table class="heatmap-table"><tbody><tr><th>策略 \\ 本体</th>';
     embs.forEach(e => { html += `<th><span class="emb-icon emb-${e}"></span>${e}</th>`; });
     html += '</tr>';
     policies.forEach(p => {
@@ -580,11 +726,11 @@ async function loadMetrics() {
       embs.forEach(e => {
         const v = (d.success_rate[p]||{})[e];
         const cls = v===undefined ? '' : v>=0.7?'sr-good':v>=0.3?'sr-mid':'sr-bad';
-        html += `<td class="heatmap-cell ${cls}">${v===undefined?'--':(v*100).toFixed(0)+'%'}</td>`;
+        html += `<td class="heatmap-cell ${cls}" data-p="${p}" data-e="${e}">${v===undefined?'--':(v*100).toFixed(0)+'%'}</td>`;
       });
       html += '</tr>';
     });
-    html += '</table>';
+    html += '</tbody></table>';
     document.getElementById('heatmapArea').innerHTML = html;
 
     // 本体差异度量
@@ -611,36 +757,10 @@ async function loadMetrics() {
     }
     document.getElementById('diffArea').innerHTML = dh;
 
-    // 统计卡片
-    let sh = '';
-    const src = d.success_rate?.source || {};
-    const zeroW = (src.wheeled||0)*100;
-    const zeroB = (src.bike||0)*100;
-    const zeroQ = (src.quadruped||0)*100;
-    sh += `<div class="stat-card"><div class="title">源本体 (wheeled) 成功率</div><div class="num ok">${zeroW.toFixed(0)}%</div><div class="desc">零样本部署</div></div>`;
-    sh += `<div class="stat-card"><div class="title">→ bike 零样本迁移</div><div class="num ${zeroB>=50?'ok':'fail'}">${zeroB.toFixed(0)}%</div><div class="desc">直接迁移，无微调</div></div>`;
-    sh += `<div class="stat-card"><div class="title">→ quadruped 零样本迁移</div><div class="num ${zeroQ>=50?'ok':'fail'}">${zeroQ.toFixed(0)}%</div><div class="desc">直接迁移，无微调</div></div>`;
-
-    // 微调 vs 从头训练
-    for (let t of ['bike','quadruped']) {
-      const ft = d.success_rate?.[`finetune_${t}`]?.[t];
-      const sc = d.success_rate?.[`scratch_${t}`]?.[t];
-      if (ft!==undefined && sc!==undefined) {
-        sh += `<div class="stat-card"><div class="title">${t}: 微调 vs 从头训练</div><div class="num">${(ft*100).toFixed(0)}% / ${(sc*100).toFixed(0)}%</div><div class="desc">微调${FINETUNE_STEPS_D(d)}步 vs 从头${d.training_scratch_steps||'--'}步</div></div>`;
-      }
-    }
-
-    // 隐藏物理
-    const hp = d.hidden_physics_success?.source || {};
-    const hpW = (hp.wheeled||0)*100;
-    sh += `<div class="stat-card"><div class="title">隐藏物理变化 (slip×1.6) wheeled</div><div class="num ${hpW>=50?'ok':'fail'}">${hpW.toFixed(0)}%</div><div class="desc">策略鲁棒性测试</div></div>`;
-
-    sh += `<div class="stat-card"><div class="title">训练总耗时</div><div class="num" style="color:#4fc3f7;">${d.elapsed_sec||'--'}s</div></div>`;
-    document.getElementById('statArea').innerHTML = sh;
+    // 触发当前选择高亮 + 明细卡 + 实时区
+    highlightSelection();
   } catch(e) { console.error(e); }
 }
-
-function FINETUNE_STEPS_D(d) { return d.training_finetune_steps || '--'; }
 
 // ============ 初始化 ============
 window.addEventListener('resize', () => {
@@ -664,6 +784,90 @@ document.getElementById('selSlip').addEventListener('input', e => {
 });
 
 // 重置策略
+async function improvePolicy() {
+  const policy = document.getElementById('selPolicy').value;
+  const emb = document.getElementById('selEmbodiment').value;
+  const slip = parseFloat(document.getElementById('selSlip').value);
+  if (!policy || !emb) { alert('请先选择策略和本体'); return; }
+
+  const btn = document.getElementById('btnImprove');
+  btn.disabled = true; btn.textContent = '训练中...';
+  const improveBanner = document.getElementById('improveBanner');
+  const improveResult = document.getElementById('improveResult');
+  improveBanner.classList.add('active');
+  improveResult.classList.remove('active');
+  improveResult.innerHTML = '';
+
+  try {
+    const impResp = await fetch(apiBase + '/api/improve', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({policy, embodiment:emb, steps:3000, slip_scale:slip, seed:7})
+    });
+    const imp = await impResp.json();
+    improveBanner.classList.remove('active');
+    const badge = document.getElementById('mainBadge');
+    if (imp.error) {
+      improveResult.classList.add('active');
+      improveResult.innerHTML = '<span style="color:#ef5350;">改进失败: ' + imp.error + '</span>';
+    } else if (imp.guard_rejected) {
+      // 守卫拒绝：改进会损害其他本体，已撤销
+      improveResult.classList.add('active');
+      let guardHtml = '<div style="margin-bottom:4px;"><b style="color:#ff9800;">🛡 改进被守卫机制拒绝</b></div>';
+      guardHtml += `<div style="margin-bottom:6px;color:#8a9ba8;">${imp.guard_reason}</div>`;
+      if (imp.guard_details) {
+        guardHtml += '<div style="font-size:11px;margin-bottom:4px;">各本体改进前后对比：</div>';
+        guardHtml += '<table style="width:100%;font-size:11px;border-collapse:collapse;margin-bottom:4px;">';
+        guardHtml += '<tr style="color:#6b7d92;"><th style="text-align:left;padding:2px;">本体</th><th>改进前</th><th>改进后</th><th>变化</th></tr>';
+        imp.guard_details.forEach(gd => {
+          const dc = gd.delta >= 0 ? '#66bb6a' : (gd.delta < -0.1 ? '#ef5350' : '#ff9800');
+          const isTarget = gd.embodiment === emb;
+          guardHtml += `<tr${isTarget?' style="background:rgba(79,195,247,0.08);"':''}><td style="padding:2px;">${gd.embodiment}${isTarget?' ◀目标':''}</td><td style="text-align:center;">${(gd.before*100).toFixed(0)}%</td><td style="text-align:center;">${(gd.after*100).toFixed(0)}%</td><td style="text-align:center;color:${dc};">${gd.delta>=0?'+':''}${(gd.delta*100).toFixed(0)}%</td></tr>`;
+        });
+        guardHtml += '</table>';
+        guardHtml += '<div style="font-size:11px;color:#6b7d92;">策略权重未改变，保持原始策略以保护已掌握的本体</div>';
+      }
+      improveResult.innerHTML = guardHtml;
+    } else {
+      improveResult.classList.add('active');
+      const impResultText = imp.success ? '<span style="color:#66bb6a;">✓ 改进后成功到达目标！</span>' :
+                            imp.fell ? '<span style="color:#ff9800;">改进后仍摔倒，继续训练可进一步提升</span>' :
+                            '<span style="color:#ff9800;">改进后超时，建议再次运行</span>';
+      let guardLine = '';
+      if (imp.guard_details) {
+        const hurt = imp.guard_details.filter(gd => gd.embodiment !== emb && gd.delta < -0.05);
+        guardLine = hurt.length
+          ? `<div style="margin-top:2px;font-size:11px;color:#66bb6a;">🛡 守卫通过：目标本体提升，其他本体无显著退化</div>`
+          : `<div style="margin-top:2px;font-size:11px;color:#66bb6a;">🛡 守卫通过：各本体性能均保持</div>`;
+      }
+      improveResult.innerHTML = `
+        <div style="margin-bottom:4px;"><b>🔧 训练改进完成</b></div>
+        <div><span class="label">训练步数:</span> ${imp.train_steps}</div>
+        <div><span class="label">改进后步数:</span> ${imp.steps}</div>
+        <div><span class="label">改进后结果:</span> ${impResultText}</div>
+        ${guardLine}
+        <div style="margin-top:4px;font-size:11px;color:#6b7d92;">策略权重已更新，再次运行将使用改进后的策略</div>
+      `;
+      document.getElementById('improveCount').textContent = imp.improve_count || 1;
+      // 在3D场景中重绘改进后的轨迹
+      if (imp.trail && mainWorld) {
+        clearTrails(mainWorld);
+        addGoalMarker(mainWorld, imp.goal || [3,7]);
+        drawTrail(mainWorld, imp.trail, COLORS[emb]);
+        if (animRobot) mainWorld.scene.remove(animRobot);
+        animRobot = createRobot(mainWorld, emb, imp.trail[0][0], imp.trail[0][1], imp.trail[0][2]);
+        animTrail = imp.trail;
+        animStep = 0;
+        animEmbodiment = emb;
+        animating = true;
+        // 更新 badge
+        badge.innerHTML = imp.success ? '<span class="badge badge-ok">IMPROVED ✓</span>' :
+                          '<span class="badge badge-fail">IMPROVED</span>';
+      }
+    }
+  } catch(ie) { console.error(ie); improveBanner.classList.remove('active'); improveResult.classList.add('active'); improveResult.innerHTML = '<span style="color:#ef5350;">改进请求失败: ' + ie.message + '</span>'; }
+  btn.disabled = false; btn.textContent = '🔧 训练改进策略';
+}
+
 async function resetPolicy() {
   const policy = document.getElementById('selPolicy').value;
   if (!policy) return;
@@ -676,7 +880,7 @@ async function resetPolicy() {
       body: JSON.stringify({policy})
     });
     const d = await r.json();
-    if (d.error) { alert(d.error); return; }
+    if (d.error) { alert(d.error); btn.disabled = false; btn.textContent = '↩ 重置策略（恢复原始权重）'; return; }
     document.getElementById('improveCount').textContent = '0';
     alert('✓ 策略已重置到原始权重');
   } catch(e) { console.error(e); alert('Error: '+e.message); }

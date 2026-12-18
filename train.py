@@ -30,7 +30,7 @@ SOURCE = "wheeled"
 TARGETS = ["bike", "quadruped"]
 
 SOURCE_STEPS = 25000
-FINETUNE_STEPS = 6000
+FINETUNE_STEPS = 10000
 SCRATCH_STEPS = 25000
 EVAL_EVERY = 5000
 EVAL_EPISODES = 200
@@ -99,9 +99,15 @@ def main():
     curves = {"source": src_hist}
 
     print("== 2) 微调迁移")
+    # 按目标本体设微调超参：bike 难（平衡+导航），多步数+慢探索；quadruped 易，少步数防过度特化
+    finetune_cfg = {
+        "bike":       dict(total_steps=10000, eps_decay_steps=6000),
+        "quadruped":  dict(total_steps=3000,  eps_decay_steps=2000),
+    }
     for t in TARGETS:
-        net, hist = train_dqn(t, total_steps=FINETUNE_STEPS, lr=5e-4, eps_start=0.3,
-                              eps_end=0.05, eps_decay_steps=4000, init_state=src.state_dict(),
+        cfg = finetune_cfg[t]
+        net, hist = train_dqn(t, total_steps=cfg["total_steps"], lr=5e-4, eps_start=0.3,
+                              eps_end=0.05, eps_decay_steps=cfg["eps_decay_steps"], init_state=src.state_dict(),
                               seed=1, eval_every=2000, eval_episodes=60, random_start=True)
         torch.save(net.state_dict(), os.path.join(RESULTS, f"finetune_{t}.pt"))
         policies[f"finetune_{t}"] = net

@@ -8,59 +8,59 @@
   "obs_dim": 29,
   "n_actions": 5,
   "training_source_steps": 25000,
-  "training_finetune_steps": 6000,
+  "training_finetune_steps": 10000,
   "training_scratch_steps": 25000,
   "success_rate": {
     "source": {
-      "wheeled": 0.955,
-      "bike": 0.445,
-      "quadruped": 0.5
+      "wheeled": 0.94,
+      "bike": 0.39,
+      "quadruped": 1.0
     },
     "finetune_bike": {
-      "wheeled": 0.025,
-      "bike": 0.38,
-      "quadruped": 0.405
+      "wheeled": 0.13,
+      "bike": 0.455,
+      "quadruped": 0.55
     },
     "finetune_quadruped": {
-      "wheeled": 0.57,
-      "bike": 0.26,
+      "wheeled": 0.94,
+      "bike": 0.24,
       "quadruped": 1.0
     },
     "scratch_bike": {
-      "wheeled": 0.415,
-      "bike": 0.915,
-      "quadruped": 0.38
+      "wheeled": 1.0,
+      "bike": 0.895,
+      "quadruped": 0.775
     },
     "scratch_quadruped": {
       "wheeled": 0.165,
-      "bike": 0.185,
+      "bike": 0.12,
       "quadruped": 1.0
     }
   },
   "hidden_physics_success": {
     "source": {
-      "wheeled": 0.99,
-      "bike": 0.51,
-      "quadruped": 0.5
+      "wheeled": 0.9,
+      "bike": 0.375,
+      "quadruped": 1.0
     },
     "finetune_bike": {
-      "wheeled": 0.025,
-      "bike": 0.47,
-      "quadruped": 0.405
+      "wheeled": 0.135,
+      "bike": 0.455,
+      "quadruped": 0.55
     },
     "finetune_quadruped": {
-      "wheeled": 0.54,
-      "bike": 0.21,
+      "wheeled": 0.94,
+      "bike": 0.275,
       "quadruped": 1.0
     },
     "scratch_bike": {
-      "wheeled": 0.445,
-      "bike": 0.92,
-      "quadruped": 0.38
+      "wheeled": 1.0,
+      "bike": 0.905,
+      "quadruped": 0.775
     },
     "scratch_quadruped": {
       "wheeled": 0.2,
-      "bike": 0.135,
+      "bike": 0.16,
       "quadruped": 1.0
     }
   },
@@ -68,50 +68,50 @@
     "source": [
       {
         "steps": 5000,
-        "success": 0.13333333333333333
+        "success": 0.0
       },
       {
         "steps": 10000,
-        "success": 0.8166666666666667
+        "success": 0.5333333333333333
       },
       {
         "steps": 15000,
-        "success": 0.9166666666666666
+        "success": 0.5166666666666667
       },
       {
         "steps": 20000,
-        "success": 0.7666666666666667
+        "success": 1.0
       },
       {
         "steps": 25000,
-        "success": 0.9833333333333333
+        "success": 0.9
       }
     ],
     "finetune_bike": [
       {
         "steps": 2000,
-        "success": 0.13333333333333333
+        "success": 0.31666666666666665
       },
       {
         "steps": 4000,
-        "success": 0.016666666666666666
+        "success": 0.4166666666666667
       },
       {
         "steps": 6000,
-        "success": 0.5666666666666667
+        "success": 0.1
+      },
+      {
+        "steps": 8000,
+        "success": 0.23333333333333334
+      },
+      {
+        "steps": 10000,
+        "success": 0.38333333333333336
       }
     ],
     "finetune_quadruped": [
       {
         "steps": 2000,
-        "success": 1.0
-      },
-      {
-        "steps": 4000,
-        "success": 1.0
-      },
-      {
-        "steps": 6000,
         "success": 1.0
       }
     ],
@@ -122,29 +122,29 @@
       },
       {
         "steps": 10000,
-        "success": 0.05
+        "success": 0.0
       },
       {
         "steps": 15000,
-        "success": 0.21666666666666667
+        "success": 0.36666666666666664
       },
       {
         "steps": 20000,
-        "success": 0.65
+        "success": 1.0
       },
       {
         "steps": 25000,
-        "success": 0.7833333333333333
+        "success": 1.0
       }
     ],
     "scratch_quadruped": [
       {
         "steps": 5000,
-        "success": 0.75
+        "success": 0.23333333333333334
       },
       {
         "steps": 10000,
-        "success": 1.0
+        "success": 0.95
       },
       {
         "steps": 15000,
@@ -191,5 +191,5 @@
     "samples": 800
   },
   "eval_episodes": 200,
-  "elapsed_sec": 373.8
+  "elapsed_sec": 293.3
 }

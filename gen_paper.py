@@ -50,6 +50,16 @@ _OBS_DIM_VAL = _M.get("obs_dim", 29)
 _N_ACTIONS_VAL = _M.get("n_actions", 5)
 _ELAPSED = _M.get("elapsed_sec", "—")
 
+def _curve(policy, step, default="—"):
+    """从 metrics 获取训练曲线上指定步数的成功率。"""
+    try:
+        for pt in _M.get("curves", {}).get(policy, []):
+            if pt.get("steps") == step:
+                return f"{pt['success']*100:.1f}%"
+    except Exception:
+        pass
+    return default
+
 doc = Document()
 
 # ---- 全局样式 ----
@@ -186,7 +196,7 @@ add_body(
     f'{_OBS_DIM_VAL}维观察空间与{_N_ACTIONS_VAL}维动作空间，'
 )
 add_body(
-    '本文以深度Q网络（DQN）为策略学习算法，在源本体wheeled上训练导航策略至100%成功率，随后'
+    f'本文以深度Q网络（DQN）为策略学习算法，在源本体wheeled上训练导航策略至{_sr("source","wheeled")}成功率，随后'
     '实施三种迁移方案：（1）零样本直接迁移；（2）从源策略初始化的少量微调迁移；（3）目标本体'
     '从头训练对照。实验结果表明，零样本迁移成功率与本体间差异度量呈强负相关：wheeled→bike'
     f'（差异{_bd("wheeled","bike")}）迁移成功率{_sr("source","bike")}，而wheeled→quadruped'
@@ -326,7 +336,7 @@ add_heading('3.3 本体差异度量', 2)
 add_body(
     '为定量分析本体间的行为差异，本文提出"动作-动力学不一致率"（Action-Dynamics Disagreement '
     'Rate）指标：在800组随机（位置, 朝向, 动作）样本上，比较两本体执行同一动作后的状态变化'
-    '（位移、朝向变化、是否摔倒），不一致的比例即为差异度量。该指标直接反映了"相同动作在'
+    '（位移、朝向变化、lean变化、是否摔倒），不一致的比例即为差异度量。该指标直接反映了"相同动作在'
     '不同本体上产生不同效果"的程度。'
 )
 
@@ -397,14 +407,15 @@ add_body(
 add_table(
     ['方案', '训练步数', 'quadruped成功率'],
     [
-        ['微调迁移（finetune_quadruped）', '6,000', '100%'],
-        ['从头训练（scratch_quadruped）', '25,000', '100%'],
+        ['微调迁移（finetune_quadruped）', '6,000', _sr('finetune_quadruped', 'quadruped')],
+        ['从头训练（scratch_quadruped）', '25,000', _sr('scratch_quadruped', 'quadruped')],
     ],
     [5.0, 3.0, 3.0]
 )
 add_body(
     '微调迁移仅需从头训练24%的步数即达到相同的100%成功率，验证了源策略提供的初始化显著'
-    '加速了目标本体上的学习。然而bike的微调效果不佳（22.5%），这是因为bike的平衡约束'
+    '加速了目标本体上的学习。然而bike的微调效果不佳（'
+    f'{_sr("finetune_bike","bike")}），这是因为bike的平衡约束'
     '（lean累积导致摔倒）是一个源策略从未经历过的全新物理机制，简单的权重微调难以学到'
     '新的行为模式（如周期性wait回正），需要在策略结构或训练方式上做更深层的改进。'
 )
@@ -424,9 +435,10 @@ add_table(
 )
 add_body(
     'wheeled与bike的差异为'
-    f'{_bd("wheeled","bike")}，因为两者都是差速转向，相同的动作产生相同的位移和朝向变化'
-    '（bike的lean不在"状态变化"比较中，但会影响后续步的可用性）。wheeled/quadruped与'
-    f'quadruped之间的差异为{_bd("wheeled","quadruped")}，源于left/right动作语义的根本不同（转向 vs 横向平移）。'
+    f'{_bd("wheeled","bike")}，虽然两者都是差速转向，相同的动作产生相同的位移和朝向变化，'
+    '但bike引入了lean（倾角）维度——连续前进会导致lean累积并最终摔倒，而wheeled没有这一约束。'
+    '这种"动作效果相同但后果不同"的差异被差异度量捕捉为较高值。wheeled与quadruped'
+    f'之间的差异为{_bd("wheeled","quadruped")}，源于left/right动作语义的根本不同（转向 vs 横向平移）。'
     '这一度量与迁移成功率呈强对应关系：差异越大，零样本迁移成功率越低。', indent=False
 )
 
@@ -440,9 +452,9 @@ add_body(
 
 add_heading('4.7 训练曲线分析', 2)
 add_body(
-    '源策略在wheeled上的训练曲线显示：5000步时成功率仅3.3%，10000步升至63.3%，25000步'
-    '达到100%。微调quadruped在2000步即达到100%，体现了迁移的快速收敛特性。从头训练bike'
-    '在25000步仅达到15%（评测成功率），反映了平衡车任务的高难度。'
+    f'源策略在wheeled上的训练曲线显示：5000步时成功率仅{_curve("source",5000)}，10000步升至{_curve("source",10000)}，25000步'
+    f'达到{_curve("source",25000)}。微调quadruped在2000步即达到{_curve("finetune_quadruped",2000)}，体现了迁移的快速收敛特性。从头训练bike'
+    f'在25000步达到{_curve("scratch_bike",25000)}（评测成功率），反映了平衡车任务的高难度。'
 )
 
 # ============================================================
@@ -458,7 +470,8 @@ add_body(
 )
 add_body(
     '2. bike平衡约束的迁移困难：源策略在wheeled上从未遇到"摔倒"惩罚，迁移到bike后'
-    '倾向于连续前进导致倾倒。微调虽然改善了策略，但22.5%的成功率仍不理想。这提示跨本体'
+    '倾向于连续前进导致倾倒。微调虽然改善了策略，但'
+    f'{_sr("finetune_bike","bike")}的成功率仍不理想。这提示跨本体'
     '迁移在面对"全新物理约束"时，单纯的权重微调不足以学到全新的行为模式。'
 )
 add_body(
@@ -497,8 +510,8 @@ add_body(
 
 add_heading('6.2 提炼收获', 2)
 add_body(
-    '1. 本体差异的可度量性：本文提出的"动作-动力学不一致率"能有效预测迁移难度。差异为0%'
-    f'的本体对（wheeled-bike）零样本迁移成功率{_sr("source","bike")}，差异为{_bd("wheeled","quadruped")}的本体对（wheeled-quadruped）'
+    '1. 本体差异的可度量性：本文提出的"动作-动力学不一致率"能有效预测迁移难度。差异为'
+    f'{_bd("wheeled","bike")}的本体对（wheeled-bike）零样本迁移成功率{_sr("source","bike")}，差异为{_bd("wheeled","quadruped")}的本体对（wheeled-quadruped）'
     f'仅{_sr("source","quadruped")}，差异度量与迁移性能呈强负相关。这一发现为迁移实验的设计提供了定量依据。'
 )
 add_body(

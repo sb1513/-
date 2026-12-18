@@ -33,7 +33,7 @@ SIZE = len(MAP)
 
 EMBODIMENTS = {
     "wheeled": dict(kind="differential", slip=0.08, view_noise=0.0, budget=120, max_lean=None),
-    "bike": dict(kind="balancing", slip=0.05, view_noise=0.05, budget=140, max_lean=0.9),
+    "bike": dict(kind="balancing", slip=0.05, view_noise=0.05, budget=180, max_lean=0.9),
     "quadruped": dict(kind="holonomic", slip=0.00, view_noise=0.10, budget=120, max_lean=None),
 }
 
@@ -194,9 +194,12 @@ class EmbodimentEnv:
         if kind == "balancing" and prev_lean > 0.01:
             lean_delta = prev_lean - self.lean
             if lean_delta > 0:
-                reward += 0.08 * lean_delta
+                reward += min(0.08 * lean_delta, 0.04)
             if self.lean > cfg["max_lean"] * 0.6:
                 reward -= 0.03
+        # 第一刀：lean 极低时 wait 是空耗，轻量惩罚逼策略移动（减半+收紧阈值，避免误伤微调）
+        if kind == "balancing" and label == "wait" and self.lean < cfg["max_lean"] * 0.15:
+            reward -= 0.02
         done = False
         success = False
         if (self.x, self.y) == GOAL:
@@ -207,7 +210,8 @@ class EmbodimentEnv:
             reward -= 1.0
             done = True
         if self.steps >= cfg["budget"]:
-            reward -= 0.5
+            # 第二刀：超时惩罚按剩余距离加权，离目标越远超时亏越多
+            reward -= 0.5 + 1.5 * (new_dist / SIZE)
             done = True
         info = dict(success=success, fell=self.fell, collided=bool(collided), dist=new_dist, steps=self.steps)
         return self._obs(), float(reward), done, info
