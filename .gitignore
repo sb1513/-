@@ -4,5 +4,23 @@ __pycache__/
 .env
 .DS_Store
 Thumbs.db
-# Word 临时锁文件
+
+# Word / Office 临时锁文件
 ~$*
+
+# 课程论文、作业等含个人信息的文档（学号、姓名等）
+学号_*.docx
+学号_*.doc
+学号_*.pdf
+*_跨本体策略迁移*.docx
+*_跨本体策略迁移*.doc
+*_跨本体策略迁移*.pdf
+
+# 通用 docx/doc 防误传（如需保留可单独 git add -f）
+*.docx
+*.doc
+
+# PDF 报告
+报告说明.pdf
+内容.pdf
+*.pdf
