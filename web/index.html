@@ -71,6 +71,11 @@
   .loading { text-align:center; padding:40px; color:#6b7d92; }
   .action-log { max-height:120px; overflow-y:auto; font-size:11px; font-family:monospace; background:#060a10; border-radius:4px; padding:8px; margin-top:8px; }
   .action-log div { padding:1px 0; }
+  .improve-banner { background:linear-gradient(135deg,#e65100,#f57c00); color:#fff; padding:10px 14px; border-radius:6px; margin-top:8px; font-size:12px; display:none; }
+  .improve-banner.active { display:block; animation:pulse 1.5s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:0.6;} }
+  .improve-result { background:#111824; border:1px solid #66bb6a; border-radius:6px; padding:10px; margin-top:8px; font-size:12px; display:none; }
+  .improve-result.active { display:block; }
 </style>
 </head>
 <body>
@@ -116,6 +121,8 @@
       <div><span class="label">结果:</span> --</div>
     </div>
     <div class="action-log" id="actionLog"></div>
+    <div class="improve-banner" id="improveBanner">🔄 策略摔倒失败，正在自动训练改进...</div>
+    <div class="improve-result" id="improveResult"></div>
   </div>
 
   <!-- 中间3D可视化 -->
@@ -387,10 +394,14 @@ async function loadPolicies() {
     sel.innerHTML = '';
     d.policies.forEach(p => {
       const opt = document.createElement('option');
-      opt.value = p; opt.textContent = p;
+      opt.value = p.id;
+      opt.textContent = p.label || p.id;
+      if (p.best_emb) opt.textContent += ' ★' + p.best_emb;
       sel.appendChild(opt);
     });
-    if (d.policies.includes('source')) sel.value = 'source';
+    // 默认选 source
+    const src = d.policies.find(p => p.id === 'source');
+    if (src) sel.value = 'source';
   } catch(e) { console.error(e); }
 }
 
@@ -437,7 +448,7 @@ async function runRollout() {
                        d.fell ? '<span style="color:#ef5350;">✗ 摔倒失败</span>' :
                        '<span style="color:#ff9800;">✗ 超时未到达</span>';
     info.innerHTML = `
-      <div><span class="label">策略:</span> ${d.policy}</div>
+      <div><span class="label">策略:</span> ${d.policy_label || d.policy}</div>
       <div><span class="label">本体:</span> ${emb}</div>
       <div><span class="label">步数:</span> <span class="val">${d.steps}</span></div>
       <div><span class="label">结果:</span> ${resultText}</div>
@@ -453,6 +464,55 @@ async function runRollout() {
     const log = document.getElementById('actionLog');
     const labels = d.action_labels || ['forward','backward','left','right','wait'];
     log.innerHTML = d.actions.map((a,i) => `<div>[${i+1}] ${labels[a]||a}</div>`).join('');
+
+    // 摔倒失败时自动训练改进
+    const improveBanner = document.getElementById('improveBanner');
+    const improveResult = document.getElementById('improveResult');
+    improveBanner.classList.remove('active');
+    improveResult.classList.remove('active');
+    if (d.fell) {
+      improveBanner.classList.add('active');
+      improveResult.classList.remove('active');
+      try {
+        const impResp = await fetch(apiBase + '/api/improve', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({policy, embodiment:emb, steps:3000, slip_scale:slip, seed:7})
+        });
+        const imp = await impResp.json();
+        improveBanner.classList.remove('active');
+        if (imp.error) {
+          improveResult.classList.add('active');
+          improveResult.innerHTML = '<span style="color:#ef5350;">改进失败: ' + imp.error + '</span>';
+        } else {
+          improveResult.classList.add('active');
+          const impResultText = imp.success ? '<span style="color:#66bb6a;">✓ 改进后成功到达目标！</span>' :
+                                imp.fell ? '<span style="color:#ff9800;">改进后仍摔倒，继续训练可进一步提升</span>' :
+                                '<span style="color:#ff9800;">改进后超时，建议再次运行</span>';
+          improveResult.innerHTML = `
+            <div style="margin-bottom:4px;"><b>🔧 自动训练改进完成</b></div>
+            <div><span class="label">训练步数:</span> ${imp.train_steps}</div>
+            <div><span class="label">改进后步数:</span> ${imp.steps}</div>
+            <div><span class="label">改进后结果:</span> ${impResultText}</div>
+            <div style="margin-top:4px;font-size:11px;color:#6b7d92;">策略权重已更新，再次运行将使用改进后的策略</div>
+          `;
+          // 在3D场景中重绘改进后的轨迹
+          if (imp.trail && mainWorld) {
+            clearTrails(mainWorld);
+            addGoalMarker(mainWorld, imp.goal || d.goal);
+            drawTrail(mainWorld, imp.trail, COLORS[emb]);
+            if (animRobot) mainWorld.scene.remove(animRobot);
+            animRobot = createRobot(mainWorld, emb, imp.trail[0][0], imp.trail[0][1], imp.trail[0][2]);
+            animTrail = imp.trail;
+            animStep = 0;
+            animEmbodiment = emb;
+            animating = true;
+            // 更新 badge
+            badge.innerHTML = imp.success ? '<span class="badge badge-ok">IMPROVED ✓</span>' :
+                              '<span class="badge badge-fail">IMPROVED</span>';
+          }
+        }
+      } catch(ie) { console.error(ie); improveBanner.classList.remove('active'); }
+    }
   } catch(e) { console.error(e); alert('Error: '+e.message); }
   btn.disabled = false; btn.textContent = '▶ 运行轨迹';
 }
