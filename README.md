@@ -20,11 +20,23 @@ All three share a **unified 29-dim observation space** (5×5 occupancy grid + go
 
 ## Experiment Results
 
-| Transfer Scheme | wheeled | bike | quadruped |
-|----------------|---------|------|-----------|
-| **Source policy (zero-shot)** | 94% | 39% | 100% |
-| Fine-tune transfer | 13% / 45.5% / 55% | 45.5% | 100% |
-| From-scratch training (25k steps) | 100% | 89.5% | 100% |
+> 数值取自 `results/metrics.json`（正常物理，slip_scale=1.0，每方案 200 episode 评测）。
+
+| Policy | wheeled | bike | quadruped |
+|--------|---------|------|-----------|
+| **source** (源策略零样本) | 94% | 39% | 100% |
+| **finetune_bike** (微调→bike) | 13% | 45.5% | 55% |
+| **finetune_quadruped** (微调→quadruped) | 94% | 24% | 100% |
+| **scratch_bike** (bike 从头训练 25k 步) | 100% | 89.5% | 77.5% |
+| **scratch_quadruped** (quadruped 从头训练 25k 步) | 16.5% | 12% | 100% |
+
+迁移方案汇总（目标本体成功率）：
+
+| 目标本体 | 零样本 (source) | 微调迁移 | 从头训练 (25k 步) |
+|----------|-----------------|----------|-------------------|
+| **wheeled** | 94% | 13% / 94% | 100% / 16.5% |
+| **bike** | 39% | 45.5% | 89.5% |
+| **quadruped** | 100% | 100% | 100% |
 
 **Key findings:**
 - Zero-shot transfer success rate correlates strongly negatively with the embodiment-difference metric.
@@ -70,6 +82,17 @@ Open http://127.0.0.1:5000 in your browser:
 - 🖥️ **Center**: Three.js real-time 3D visualization — robot animation + trail rendering
 - 📊 **Right**: transfer success-rate heatmap, embodiment-difference matrix, key metric cards
 - ⇄ **Three-embodiment comparison view**: one-click compare of the same policy across all three embodiments
+
+### Run API Tests
+
+Start the backend first, then the test script (the test connects to the running server):
+
+```bash
+python app.py        # terminal 1 — starts Flask on 127.0.0.1:5000
+python test_api.py   # terminal 2 — smoke-tests all five API endpoints
+```
+
+If `app.py` is not running, `test_api.py` exits 1 with a clear "请先运行 python app.py" message instead of a raw connection traceback.
 
 ## Project Structure
 

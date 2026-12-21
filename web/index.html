@@ -180,8 +180,25 @@
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<!-- Three.js r160 UMD build. Pinned to 0.160.0; if jsdelivr is unreachable the
+     guard below surfaces a clear error instead of a silent black canvas.
+     NOTE: the UMD three.min.js build is deprecated and may be removed in a
+     future three.js release — at that point switch to an import-map + ES
+     module import and convert the inline onclick handlers below to
+     addEventListener (see web/index.html btnRun/btnCompare/btnHeatmap/
+     btnImprove/btnReset). -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"
+        crossorigin="anonymous"></script>
 <script>
+// CDN-failure guard: if THREE didn't load, show a visible error overlay
+// instead of a blank black page (which is hard to debug during a demo).
+if (typeof THREE === 'undefined') {
+  const overlay = document.createElement('div');
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#1a0e0e;color:#ff6b6b;display:flex;align-items:center;justify-content:center;font:16px/1.6 sans-serif;text-align:center;padding:32px;';
+  overlay.innerHTML = '⚠ Three.js 无法加载（CDN 不可达或版本失效）。<br>请检查网络连接，或手动下载 three.min.js 放到 web/ 目录并修改 index.html 的 &lt;script src&gt; 为本地路径。';
+  document.addEventListener('DOMContentLoaded', () => document.body.appendChild(overlay));
+  throw new Error('Three.js failed to load from CDN');
+}
 // ============ 全局状态 ============
 const MAP_SIZE = 9;
 const CELL = 2.0; // 3D 中每格大小
@@ -588,7 +605,8 @@ async function runRollout() {
   try {
     const r = await fetch(apiBase + '/api/rollout', {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({policy, embodiment:emb, slip_scale:slip, seed:7})
+      body: JSON.stringify({policy, embodiment:emb, slip_scale:slip,
+                            seed: Math.floor(Math.random() * 100000)})
     });
     const d = await r.json();
     if (d.error) { alert(d.error); btn.disabled = false; btn.textContent = '▶ 运行轨迹'; return; }
@@ -786,7 +804,7 @@ document.getElementById('selSlip').addEventListener('input', e => {
 // 重置策略
 async function improvePolicy() {
   const policy = document.getElementById('selPolicy').value;
-  const emb = document.getElementById('selEmbodiment').value;
+  const emb = document.getElementById('selEmb').value;
   const slip = parseFloat(document.getElementById('selSlip').value);
   if (!policy || !emb) { alert('请先选择策略和本体'); return; }
 

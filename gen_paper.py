@@ -200,8 +200,8 @@ add_body(
     '实施三种迁移方案：（1）零样本直接迁移；（2）从源策略初始化的少量微调迁移；（3）目标本体'
     '从头训练对照。实验结果表明，零样本迁移成功率与本体间差异度量呈强负相关：wheeled→bike'
     f'（差异{_bd("wheeled","bike")}）迁移成功率{_sr("source","bike")}，而wheeled→quadruped'
-    f'（差异{_bd("wheeled","quadruped")}）仅{_sr("source","quadruped")}。微调迁移在quadruped'
-    '上仅需6000步即恢复100%成功率，而从头训练需25000步，验证了迁移的样本效率优势。此外，'
+    f'（差异{_bd("wheeled","quadruped")}）达{_sr("source","quadruped")}。微调迁移在quadruped'
+    '上仅需3000步即恢复100%成功率，而从头训练需25000步，验证了迁移的样本效率优势。此外，'
     '本文提出"动作-动力学不一致率"作为本体差异的定量度量指标，并设计了隐藏物理变化（slip×1.6）'
     '下的鲁棒性测试。系统前端基于Three.js实现3D实时可视化，支持本体切换、轨迹对比与成功率热力图。'
 )
@@ -276,7 +276,7 @@ add_table(
     ['本体', '运动学类型', '转向方式', '特殊约束', '隐藏物理', '步数预算'],
     [
         ['wheeled（四轮差速车）', 'differential', '原地旋转', '无', '打滑概率8%', '120'],
-        ['bike（两轮平衡车）', 'balancing', '原地旋转', '倾斜累积>0.9摔倒', '打滑5%+观测噪声5%', '140'],
+        ['bike（两轮平衡车）', 'balancing', '原地旋转', '倾斜累积>0.9摔倒', '打滑5%+观测噪声5%', '180'],
         ['quadruped（六足全向）', 'holonomic', '无转向（全向）', '无', '观测噪声10%', '120'],
     ],
     [3.5, 2.5, 2.0, 3.0, 3.0, 1.5]
@@ -325,7 +325,7 @@ add_body(
 )
 add_body(
     '（2）微调迁移（Fine-tuning Transfer）：以源策略权重为初始化，在目标本体上以较低学习率'
-    '（5×10⁻⁴）和较低初始ε（0.3）训练6000步。这测试了迁移带来的样本效率提升。', indent=False
+    '（5×10⁻⁴）和较低初始ε（0.3）训练3000步（quadruped）或10000步（bike）。这测试了迁移带来的样本效率提升。', indent=False
 )
 add_body(
     '（3）从头训练（From Scratch）：在目标本体上从随机初始化开始训练25000步，作为微调迁移的'
@@ -393,8 +393,8 @@ add_table(
 )
 
 add_body(
-    '结果分析：源策略在wheeled上达到100%成功率，零样本迁移到bike为'
-    f'{_sr("source","bike")}，到quadruped仅{_sr("source","quadruped")}。'
+    f'结果分析：源策略在wheeled上达到{_sr("source","wheeled")}成功率，零样本迁移到bike为'
+    f'{_sr("source","bike")}，到quadruped达{_sr("source","quadruped")}。'
     '这一显著差异与本体间差异度量高度吻合——wheeled与bike的差异为'
     f'{_bd("wheeled","bike")}，而wheeled与quadruped的差异为'
     f'{_bd("wheeled","quadruped")}（left/right语义从"转向"变为"横向平移"）。', indent=False
@@ -407,13 +407,13 @@ add_body(
 add_table(
     ['方案', '训练步数', 'quadruped成功率'],
     [
-        ['微调迁移（finetune_quadruped）', '6,000', _sr('finetune_quadruped', 'quadruped')],
+        ['微调迁移（finetune_quadruped）', '3,000', _sr('finetune_quadruped', 'quadruped')],
         ['从头训练（scratch_quadruped）', '25,000', _sr('scratch_quadruped', 'quadruped')],
     ],
     [5.0, 3.0, 3.0]
 )
 add_body(
-    '微调迁移仅需从头训练24%的步数即达到相同的100%成功率，验证了源策略提供的初始化显著'
+    '微调迁移仅需从头训练12%的步数即达到相同的100%成功率，验证了源策略提供的初始化显著'
     '加速了目标本体上的学习。然而bike的微调效果不佳（'
     f'{_sr("finetune_bike","bike")}），这是因为bike的平衡约束'
     '（lean累积导致摔倒）是一个源策略从未经历过的全新物理机制，简单的权重微调难以学到'
@@ -454,7 +454,7 @@ add_heading('4.7 训练曲线分析', 2)
 add_body(
     f'源策略在wheeled上的训练曲线显示：5000步时成功率仅{_curve("source",5000)}，10000步升至{_curve("source",10000)}，25000步'
     f'达到{_curve("source",25000)}。微调quadruped在2000步即达到{_curve("finetune_quadruped",2000)}，体现了迁移的快速收敛特性。从头训练bike'
-    f'在25000步达到{_curve("scratch_bike",25000)}（评测成功率），反映了平衡车任务的高难度。'
+    f'在25000步达到{_sr("scratch_bike","bike")}（200条评测轨迹成功率），反映了平衡车任务的高难度。'
 )
 
 # ============================================================
@@ -512,10 +512,10 @@ add_heading('6.2 提炼收获', 2)
 add_body(
     '1. 本体差异的可度量性：本文提出的"动作-动力学不一致率"能有效预测迁移难度。差异为'
     f'{_bd("wheeled","bike")}的本体对（wheeled-bike）零样本迁移成功率{_sr("source","bike")}，差异为{_bd("wheeled","quadruped")}的本体对（wheeled-quadruped）'
-    f'仅{_sr("source","quadruped")}，差异度量与迁移性能呈强负相关。这一发现为迁移实验的设计提供了定量依据。'
+    f'达{_sr("source","quadruped")}，差异度量与迁移性能呈强负相关。这一发现为迁移实验的设计提供了定量依据。'
 )
 add_body(
-    '2. 微调迁移的样本效率优势：在quadruped上，微调迁移以24%的训练步数达到了与从头训练'
+    '2. 微调迁移的样本效率优势：在quadruped上，微调迁移以12%的训练步数达到了与从头训练'
     '相同的100%成功率，验证了源策略初始化的迁移价值。但在面对全新物理约束（bike的平衡'
     '机制）时，微调效果有限，提示迁移的有效性取决于本体差异的性质。'
 )

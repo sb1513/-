@@ -11,6 +11,7 @@
 """
 import json
 import os
+import threading
 import numpy as np
 import torch
 from flask import Flask, jsonify, request, send_from_directory
@@ -50,7 +51,8 @@ POLICY_BEST_EMB = {
     "scratch_quadruped": "quadruped",
 }
 
-_improve_lock = False
+_improve_lock = threading.Lock()
+_improve_busy = False  # 由 _improve_lock 保护，记录是否正有训练任务
 
 
 def _load_policy(name):
@@ -171,7 +173,7 @@ def api_rollout():
         return jsonify({"error": f"unknown embodiment '{embodiment}'"}), 400
 
     res = _rollout_with_oscillation(net, embodiment, seed, slip_scale,
-                                    max_steps=max_steps, random_start=False)
+                                    max_steps=max_steps, random_start=True)
     env = res["env"]
 
     return jsonify({
@@ -184,7 +186,7 @@ def api_rollout():
         "policy": policy_name,
         "policy_label": POLICY_LABELS.get(policy_name, policy_name),
         "map": [row for row in env.walls.tolist()],
-        "start": list(START),
+        "start": [res["trail"][0][0], res["trail"][0][1]],
         "goal": list(GOAL),
         "size": SIZE,
         "action_labels": ["前进", "后退", "左转/左移", "右转/右移", "等待回正"],
@@ -252,26 +254,25 @@ def api_improve():
     从当前策略权重初始化，在指定本体上用低学习率微调若干步，
     保存更新后的权重并返回改进后的新轨迹。
     """
-    global _improve_lock
-    if _improve_lock:
+    global _improve_busy
+    if not _improve_lock.acquire(blocking=False):
         return jsonify({"error": "已有训练任务进行中，请稍候"}), 409
-
-    req = request.get_json(force=True)
-    policy_name = req.get("policy", "source")
-    embodiment = req.get("embodiment", "wheeled")
-    improve_steps = int(req.get("steps", 3000))
-    slip_scale = float(req.get("slip_scale", 1.0))
-    seed = int(req.get("seed", 7))
-
-    net = _load_policy(policy_name)
-    if net is None:
-        return jsonify({"error": f"policy '{policy_name}' not found"}), 404
-    if embodiment not in EMBODIMENTS:
-        return jsonify({"error": f"unknown embodiment '{embodiment}'"}), 400
-
-    _improve_lock = True
+    _improve_busy = True
     try:
         from model import train_dqn
+
+        req = request.get_json(force=True)
+        policy_name = req.get("policy", "source")
+        embodiment = req.get("embodiment", "wheeled")
+        improve_steps = int(req.get("steps", 3000))
+        slip_scale = float(req.get("slip_scale", 1.0))
+        seed = int(req.get("seed", 7))
+
+        net = _load_policy(policy_name)
+        if net is None:
+            return jsonify({"error": f"policy '{policy_name}' not found"}), 404
+        if embodiment not in EMBODIMENTS:
+            return jsonify({"error": f"unknown embodiment '{embodiment}'"}), 400
 
         # 备份原始策略权重（首次改进时备份，后续不覆盖备份）
         os.makedirs(BACKUP_DIR, exist_ok=True)
@@ -386,7 +387,8 @@ def api_improve():
             "map": [row for row in env.walls.tolist()],
         })
     finally:
-        _improve_lock = False
+        _improve_busy = False
+        _improve_lock.release()
 
 
 @app.route("/api/reset", methods=["POST"])
